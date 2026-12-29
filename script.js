@@ -72,6 +72,19 @@ const NEXT_LEVEL_BTN = {
 let shotsTaken = 0;
 let shotFeedback = null; // { text, color, alpha, yOffset }
 
+function getAdjacentCell(cell) {
+  const dirs = [
+    { dc: -1, dr: 0 },
+    { dc: 1, dr: 0 },
+    { dc: 0, dr: -1 },
+    { dc: 0, dr: 1 },
+  ];
+  const valid = dirs
+    .map((d) => ({ col: cell.col + d.dc, row: cell.row + d.dr }))
+    .filter((c) => c.col >= 0 && c.col < GOAL.cols && c.row >= 0 && c.row < GOAL.rows);
+  return valid[Math.floor(Math.random() * valid.length)];
+}
+
 function spawnBall() {
   // Move kicking origin to left, center, or right along the penalty arc
   currentOriginIndex = Math.floor(Math.random() * KICK_ORIGINS.length);
@@ -79,25 +92,40 @@ function spawnBall() {
 
   const col = Math.floor(Math.random() * GOAL.cols);
   const row = Math.floor(Math.random() * GOAL.rows);
-  const target = getCellCenter(col, row);
+  const initialCell = { col, row };
 
-  const isFast = Math.random() < 0.5;
+  const roll = Math.random();
+  const shotType = roll < 0.35 ? 'slow' : roll < 0.7 ? 'fast' : 'curve';
+  const isFast = shotType === 'fast';
+  const isCurve = shotType === 'curve';
+
+  const finalCell = isCurve ? getAdjacentCell(initialCell) : initialCell;
+  const initialTarget = getCellCenter(initialCell.col, initialCell.row);
+  const finalTarget = getCellCenter(finalCell.col, finalCell.row);
+
   const duration = isFast
     ? (level === 1 ? 620 : 500)
-    : (level === 1 ? 1250 : 1050);
+    : isCurve
+      ? (level === 1 ? 1050 : 880)
+      : (level === 1 ? 1250 : 1050);
 
   ball = {
     startX: origin.x,
     startY: origin.y,
     x: origin.x,
     y: origin.y,
-    targetX: target.x,
-    targetY: target.y,
-    targetCell: { col, row },
+    initialTargetX: initialTarget.x,
+    initialTargetY: initialTarget.y,
+    initialTargetCell: initialCell,
+    targetX: finalTarget.x,
+    targetY: finalTarget.y,
+    targetCell: finalCell,
     progress: 0,
     resolved: false,
+    shotType,
     isFast,
-    arcHeight: isFast ? 18 : 65,
+    isCurve,
+    arcHeight: isFast ? 18 : isCurve ? 36 : 65,
     trail: [],
     telegraphMs: level === 1 ? 1000 : 800, // faster telegraph in Championship
     telegraphElapsed: 0,
@@ -487,13 +515,14 @@ function drawBall() {
 
   ctx.save();
 
-  // Red motion trail for fast shots
-  if (ball.isFast && ball.trail.length > 0) {
+  // Motion trail for fast shots (red) and curveballs (cyan)
+  if ((ball.isFast || ball.isCurve) && ball.trail.length > 0) {
+    const trailRgb = ball.isCurve ? '64, 224, 255' : '255, 60, 60';
     for (let i = 0; i < ball.trail.length; i++) {
       const p = ball.trail[i];
       const alpha = ((i + 1) / ball.trail.length) * 0.45;
       const tr = baseRadius * p.scale * (0.45 + 0.5 * ((i + 1) / ball.trail.length));
-      ctx.fillStyle = `rgba(255, 60, 60, ${alpha.toFixed(2)})`;
+      ctx.fillStyle = `rgba(${trailRgb}, ${alpha.toFixed(2)})`;
       ctx.beginPath();
       ctx.arc(p.x, p.y, tr, 0, Math.PI * 2);
       ctx.fill();
@@ -557,8 +586,10 @@ function drawBall() {
 function drawTargetRing() {
   if (!ball || ball.progress >= 1) return;
 
-  const { col, row } = ball.targetCell;
-  const center = getCellCenter(col, row);
+  // For curveballs, telegraph the decoy cell until halfway, then switch to the bent destination
+  const bent = ball.isCurve && ball.progress >= 0.5;
+  const activeCell = (ball.isCurve && !bent) ? ball.initialTargetCell : ball.targetCell;
+  const center = getCellCenter(activeCell.col, activeCell.row);
   const maxR = Math.min(GOAL.w / GOAL.cols, GOAL.h / GOAL.rows) * 0.42;
 
   // Pulse smoothly (faster as the shot gets closer)
@@ -567,15 +598,17 @@ function drawTargetRing() {
   const ringR = maxR * (0.6 + 0.35 * pulse);
   const alpha = 0.45 + 0.45 * pulse;
 
+  const rgb = bent ? '64, 224, 255' : '255, 80, 80';
+
   ctx.save();
-  ctx.strokeStyle = `rgba(255, 80, 80, ${alpha.toFixed(2)})`;
+  ctx.strokeStyle = `rgba(${rgb}, ${alpha.toFixed(2)})`;
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.arc(center.x, center.y, ringR, 0, Math.PI * 2);
   ctx.stroke();
 
   // Inner dot/crosshair hint
-  ctx.fillStyle = `rgba(255, 110, 110, ${(0.3 + 0.4 * Math.min(1, timeNorm)).toFixed(2)})`;
+  ctx.fillStyle = `rgba(${rgb}, ${(0.3 + 0.4 * Math.min(1, timeNorm)).toFixed(2)})`;
   ctx.beginPath();
   ctx.arc(center.x, center.y, 4, 0, Math.PI * 2);
   ctx.fill();
@@ -816,16 +849,26 @@ function updateBall(dt) {
     // Slight ease-out for a natural kick feel
     const eased = 1 - Math.pow(1 - t, 2);
 
-    ball.x = ball.startX + (ball.targetX - ball.startX) * eased;
+    // Curveballs aim toward the decoy cell first, then bend smoothly into the adjacent cell after halfway
+    let aimX = ball.targetX;
+    let aimY = ball.targetY;
+    if (ball.isCurve) {
+      const bendT = t < 0.5 ? 0 : (t - 0.5) / 0.5;
+      const smoothBend = bendT * bendT * (3 - 2 * bendT);
+      aimX = ball.initialTargetX + (ball.targetX - ball.initialTargetX) * smoothBend;
+      aimY = ball.initialTargetY + (ball.targetY - ball.initialTargetY) * smoothBend;
+    }
+
+    ball.x = ball.startX + (aimX - ball.startX) * eased;
     // Higher arc for slow lobs, flatter arc for fast shots
     const arcLift = Math.sin(t * Math.PI) * ball.arcHeight;
-    ball.y = ball.startY + (ball.targetY - ball.startY) * eased - arcLift;
+    ball.y = ball.startY + (aimY - ball.startY) * eased - arcLift;
 
     // Shrink slightly as it travels toward the goal for depth
     ball.scale = 1 - 0.35 * eased;
-    ball.angle += dt * (ball.isFast ? 0.02 : 0.008);
+    ball.angle += dt * (ball.isFast ? 0.02 : ball.isCurve ? 0.026 : 0.008);
 
-    if (ball.isFast) {
+    if (ball.isFast || ball.isCurve) {
       ball.trail.push({ x: ball.x, y: ball.y, scale: ball.scale });
       if (ball.trail.length > 10) {
         ball.trail.shift();
