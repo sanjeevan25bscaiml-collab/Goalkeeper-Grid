@@ -34,8 +34,13 @@ const PENALTY_SPOT = {
 };
 
 let ball = null;
+let score = 0;
 let saves = 0;
 let goals = 0;
+let level = 1;
+let phase = 1;
+const MAX_PHASE = 8;
+let shotsTaken = 0;
 let shotFeedback = null; // { text, color, alpha, yOffset }
 
 function spawnBall() {
@@ -524,27 +529,48 @@ function drawTargetRing() {
 }
 
 function drawHUD() {
-  // Compact scoreboard at top center
+  // Clean top HUD bar spanning the canvas width
   ctx.save();
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-  ctx.beginPath();
-  ctx.roundRect(W / 2 - 125, 16, 250, 34, 17);
-  ctx.fill();
+  ctx.fillStyle = 'rgba(12, 20, 15, 0.78)';
+  ctx.fillRect(0, 0, W, 48);
 
-  ctx.font = 'bold 14px system-ui, sans-serif';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, 48);
+  ctx.lineTo(W, 48);
+  ctx.stroke();
+
+  const items = [
+    { label: 'SCORE', value: `${score}`, color: '#ffd166', x: 105 },
+    { label: 'SAVES', value: `${saves}`, color: '#52f28a', x: 265 },
+    { label: 'CONCEDED', value: `${goals}`, color: '#ff6b6b', x: 445 },
+    { label: 'PHASE', value: `Level ${level} - Phase ${phase}`, color: '#ffffff', x: 665 },
+  ];
+
+  // Subtle vertical dividers
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+  ctx.beginPath();
+  ctx.moveTo(185, 10);
+  ctx.lineTo(185, 38);
+  ctx.moveTo(345, 10);
+  ctx.lineTo(345, 38);
+  ctx.moveTo(545, 10);
+  ctx.lineTo(545, 38);
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  ctx.fillStyle = '#52f28a';
-  ctx.textAlign = 'right';
-  ctx.fillText(`SAVES: ${saves}`, W / 2 - 16, 33);
+  for (const item of items) {
+    ctx.font = '600 10px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+    ctx.fillText(item.label, item.x, 16);
 
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
-  ctx.textAlign = 'center';
-  ctx.fillText('|', W / 2, 33);
-
-  ctx.fillStyle = '#ff6b6b';
-  ctx.textAlign = 'left';
-  ctx.fillText(`GOALS: ${goals}`, W / 2 + 16, 33);
+    ctx.font = 'bold 15px system-ui, sans-serif';
+    ctx.fillStyle = item.color;
+    ctx.fillText(item.value, item.x, 33);
+  }
   ctx.restore();
 
   // Floating shot outcome banner ("SAVE!" / "GOAL!")
@@ -653,10 +679,16 @@ function updateBall(dt) {
 
       if (isSave) {
         saves += 1;
+        score += 100;
         shotFeedback = { text: 'SAVE!', color: '#52f28a', alpha: 1, yOffset: 0 };
       } else {
         goals += 1;
         shotFeedback = { text: 'GOAL!', color: '#ff5c5c', alpha: 1, yOffset: 0 };
+      }
+
+      shotsTaken += 1;
+      if (shotsTaken % 3 === 0 && phase < MAX_PHASE) {
+        phase += 1;
       }
     }
   } else {
