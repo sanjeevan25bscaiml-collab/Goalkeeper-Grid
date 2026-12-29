@@ -34,6 +34,9 @@ const PENALTY_SPOT = {
 };
 
 let ball = null;
+let saves = 0;
+let goals = 0;
+let shotFeedback = null; // { text, color, alpha, yOffset }
 
 function spawnBall() {
   const col = Math.floor(Math.random() * GOAL.cols);
@@ -49,6 +52,7 @@ function spawnBall() {
     targetY: target.y,
     targetCell: { col, row },
     progress: 0,
+    resolved: false,
     telegraphMs: 1000, // 1s pulsing target ring before kick
     telegraphElapsed: 0,
     duration: 900, // ms to reach goal
@@ -519,6 +523,51 @@ function drawTargetRing() {
   ctx.restore();
 }
 
+function drawHUD() {
+  // Compact scoreboard at top center
+  ctx.save();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+  ctx.beginPath();
+  ctx.roundRect(W / 2 - 125, 16, 250, 34, 17);
+  ctx.fill();
+
+  ctx.font = 'bold 14px system-ui, sans-serif';
+  ctx.textBaseline = 'middle';
+
+  ctx.fillStyle = '#52f28a';
+  ctx.textAlign = 'right';
+  ctx.fillText(`SAVES: ${saves}`, W / 2 - 16, 33);
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+  ctx.textAlign = 'center';
+  ctx.fillText('|', W / 2, 33);
+
+  ctx.fillStyle = '#ff6b6b';
+  ctx.textAlign = 'left';
+  ctx.fillText(`GOALS: ${goals}`, W / 2 + 16, 33);
+  ctx.restore();
+
+  // Floating shot outcome banner ("SAVE!" / "GOAL!")
+  if (shotFeedback && shotFeedback.alpha > 0) {
+    ctx.save();
+    ctx.globalAlpha = shotFeedback.alpha;
+    ctx.font = '900 48px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const fx = W / 2;
+    const fy = H / 2 - 10 + shotFeedback.yOffset;
+
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.65)';
+    ctx.strokeText(shotFeedback.text, fx, fy);
+
+    ctx.fillStyle = shotFeedback.color;
+    ctx.fillText(shotFeedback.text, fx, fy);
+    ctx.restore();
+  }
+}
+
 function render() {
   drawPitch();
   drawGoal();
@@ -526,6 +575,7 @@ function render() {
   drawTargetRing();
   drawGoalkeeper();
   drawBall();
+  drawHUD();
 }
 
 canvas.addEventListener('mousemove', (event) => {
@@ -594,9 +644,30 @@ function updateBall(dt) {
     // Shrink slightly as it travels toward the goal for depth
     ball.scale = 1 - 0.35 * eased;
     ball.angle += dt * 0.012;
+
+    if (ball.progress >= 1 && !ball.resolved) {
+      ball.resolved = true;
+      const isSave =
+        keeperCell.col === ball.targetCell.col &&
+        keeperCell.row === ball.targetCell.row;
+
+      if (isSave) {
+        saves += 1;
+        shotFeedback = { text: 'SAVE!', color: '#52f28a', alpha: 1, yOffset: 0 };
+      } else {
+        goals += 1;
+        shotFeedback = { text: 'GOAL!', color: '#ff5c5c', alpha: 1, yOffset: 0 };
+      }
+    }
   } else {
     ball.waitingMs += dt;
+    if (shotFeedback) {
+      const t = Math.min(1, ball.waitingMs / ball.pauseMs);
+      shotFeedback.alpha = Math.max(0, 1 - t);
+      shotFeedback.yOffset = -28 * t;
+    }
     if (ball.waitingMs >= ball.pauseMs) {
+      shotFeedback = null;
       spawnBall();
     }
   }
