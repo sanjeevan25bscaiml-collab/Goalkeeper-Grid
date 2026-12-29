@@ -4,6 +4,17 @@ const ctx = canvas.getContext('2d');
 const W = canvas.width;  // 800
 const H = canvas.height; // 600
 
+const GOAL = {
+  w: 420,
+  h: 155,
+  x: (W - 420) / 2, // 190
+  y: 75,            // top crossbar
+  cols: 3,
+  rows: 3,
+};
+
+let hoveredCell = null;
+
 function drawPitch() {
   // Base grass fill
   ctx.fillStyle = '#2f8a3e';
@@ -77,10 +88,10 @@ function drawPitch() {
 }
 
 function drawGoal() {
-  const goalW = 420;
-  const goalH = 155;
-  const goalX = (W - goalW) / 2; // 190
-  const goalY = 75;              // top crossbar
+  const goalW = GOAL.w;
+  const goalH = GOAL.h;
+  const goalX = GOAL.x;
+  const goalY = GOAL.y;
   const goalBottom = goalY + goalH; // 230 (sits on goal line)
   const depth = 36;              // back net inset for subtle depth
   const backX = goalX + depth;
@@ -201,9 +212,88 @@ function drawGoal() {
   ctx.restore();
 }
 
+function drawGoalGrid() {
+  const cellW = GOAL.w / GOAL.cols;
+  const cellH = GOAL.h / GOAL.rows;
+
+  ctx.save();
+
+  // Highlight hovered cell
+  if (hoveredCell) {
+    const hx = GOAL.x + hoveredCell.col * cellW;
+    const hy = GOAL.y + hoveredCell.row * cellH;
+
+    ctx.fillStyle = 'rgba(255, 235, 110, 0.28)';
+    ctx.fillRect(hx + 2, hy + 2, cellW - 4, cellH - 4);
+
+    ctx.strokeStyle = 'rgba(255, 240, 140, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(hx + 2, hy + 2, cellW - 4, cellH - 4);
+  }
+
+  // Subtle dashed 3x3 grid lines
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([6, 6]);
+
+  ctx.beginPath();
+  // Vertical dividers
+  for (let c = 1; c < GOAL.cols; c++) {
+    const x = GOAL.x + c * cellW;
+    ctx.moveTo(x, GOAL.y + 4);
+    ctx.lineTo(x, GOAL.y + GOAL.h - 4);
+  }
+  // Horizontal dividers
+  for (let r = 1; r < GOAL.rows; r++) {
+    const y = GOAL.y + r * cellH;
+    ctx.moveTo(GOAL.x + 4, y);
+    ctx.lineTo(GOAL.x + GOAL.w - 4, y);
+  }
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function getCellAtPoint(x, y) {
+  if (x < GOAL.x || x > GOAL.x + GOAL.w || y < GOAL.y || y > GOAL.y + GOAL.h) {
+    return null;
+  }
+  const col = Math.min(GOAL.cols - 1, Math.floor((x - GOAL.x) / (GOAL.w / GOAL.cols)));
+  const row = Math.min(GOAL.rows - 1, Math.floor((y - GOAL.y) / (GOAL.h / GOAL.rows)));
+  return { col, row };
+}
+
 function render() {
   drawPitch();
   drawGoal();
+  drawGoalGrid();
 }
+
+canvas.addEventListener('mousemove', (event) => {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const x = (event.clientX - rect.left) * scaleX;
+  const y = (event.clientY - rect.top) * scaleY;
+
+  const nextCell = getCellAtPoint(x, y);
+  const changed =
+    (nextCell?.col ?? -1) !== (hoveredCell?.col ?? -1) ||
+    (nextCell?.row ?? -1) !== (hoveredCell?.row ?? -1);
+
+  if (changed) {
+    hoveredCell = nextCell;
+    canvas.style.cursor = hoveredCell ? 'pointer' : 'default';
+    render();
+  }
+});
+
+canvas.addEventListener('mouseleave', () => {
+  if (hoveredCell) {
+    hoveredCell = null;
+    canvas.style.cursor = 'default';
+    render();
+  }
+});
 
 render();
