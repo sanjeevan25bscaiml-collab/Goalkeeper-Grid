@@ -263,10 +263,136 @@ function getCellAtPoint(x, y) {
   return { col, row };
 }
 
+function drawGoalkeeper() {
+  const cellW = GOAL.w / GOAL.cols;
+  const cellH = GOAL.h / GOAL.rows;
+  // Center cell (col 1, row 1)
+  const cx = GOAL.x + 1.5 * cellW;
+  const cy = GOAL.y + 1.5 * cellH;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  // Subtle shadow beneath goalkeeper
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+  ctx.beginPath();
+  ctx.ellipse(0, 22, 16, 4.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Legs / shorts
+  ctx.fillStyle = '#1d2430';
+  ctx.fillRect(-9, 8, 7, 9);
+  ctx.fillRect(2, 8, 7, 9);
+
+  // Socks & boots
+  ctx.fillStyle = '#e63946';
+  ctx.fillRect(-8, 17, 5, 4);
+  ctx.fillRect(3, 17, 5, 4);
+  ctx.fillStyle = '#111111';
+  ctx.fillRect(-9, 20, 6, 3);
+  ctx.fillRect(3, 20, 6, 3);
+
+  // Arms (ready goalkeeper stance, bent outward)
+  ctx.strokeStyle = '#ff9f1c';
+  ctx.lineWidth = 5.5;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-10, -4);
+  ctx.lineTo(-19, -2);
+  ctx.lineTo(-22, -9);
+  ctx.moveTo(10, -4);
+  ctx.lineTo(19, -2);
+  ctx.lineTo(22, -9);
+  ctx.stroke();
+
+  // Jersey torso
+  ctx.fillStyle = '#ff9f1c';
+  ctx.strokeStyle = '#c46f00';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(-11, -8, 22, 18, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  // Jersey stripe accent
+  ctx.fillStyle = '#1d2430';
+  ctx.fillRect(-4, -8, 8, 18);
+
+  // Collar
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(0, -8, 4, 0, Math.PI);
+  ctx.fill();
+
+  // Jersey number "1"
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 10px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('1', 0, 2);
+
+  // Head
+  ctx.fillStyle = '#f1c27d';
+  ctx.strokeStyle = '#8d5524';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(0, -15, 7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Hair
+  ctx.fillStyle = '#2c1e16';
+  ctx.beginPath();
+  ctx.arc(0, -16.5, 6.8, Math.PI, 0);
+  ctx.fill();
+
+  // Eyes
+  ctx.fillStyle = '#1d2430';
+  ctx.beginPath();
+  ctx.arc(-2.4, -14.5, 1, 0, Math.PI * 2);
+  ctx.arc(2.4, -14.5, 1, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Goalkeeper gloves (white with dark cuff & palm outline)
+  const drawGlove = (gx, gy, flip) => {
+    ctx.save();
+    ctx.translate(gx, gy);
+    ctx.scale(flip, 1);
+
+    // Cuff
+    ctx.fillStyle = '#1d2430';
+    ctx.fillRect(-3.5, 2, 7, 3);
+
+    // Glove palm
+    ctx.fillStyle = '#f8f9fa';
+    ctx.strokeStyle = '#2b2d42';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(-4.5, -5, 9, 8, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Thumb
+    ctx.beginPath();
+    ctx.roundRect(3, -1, 3.2, 4, 1.5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  };
+
+  drawGlove(-22, -10, 1);
+  drawGlove(22, -10, -1);
+
+  ctx.restore();
+}
+
 function render() {
   drawPitch();
   drawGoal();
   drawGoalGrid();
+  drawGoalkeeper();
 }
 
 canvas.addEventListener('mousemove', (event) => {
