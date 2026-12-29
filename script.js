@@ -33,6 +33,26 @@ const PENALTY_SPOT = {
   y: 230 + 195, // 425 (matches penalty spot in drawPitch)
 };
 
+const PENALTY_ARC_RADIUS = 92;
+const KICK_ORIGINS = [
+  {
+    name: 'left',
+    x: PENALTY_SPOT.x + PENALTY_ARC_RADIUS * Math.cos(0.68 * Math.PI),
+    y: PENALTY_SPOT.y + PENALTY_ARC_RADIUS * Math.sin(0.68 * Math.PI),
+  },
+  {
+    name: 'center',
+    x: PENALTY_SPOT.x,
+    y: PENALTY_SPOT.y,
+  },
+  {
+    name: 'right',
+    x: PENALTY_SPOT.x + PENALTY_ARC_RADIUS * Math.cos(0.32 * Math.PI),
+    y: PENALTY_SPOT.y + PENALTY_ARC_RADIUS * Math.sin(0.32 * Math.PI),
+  },
+];
+
+let currentOriginIndex = 1; // start at center
 let ball = null;
 let score = 0;
 let saves = 0;
@@ -44,15 +64,19 @@ let shotsTaken = 0;
 let shotFeedback = null; // { text, color, alpha, yOffset }
 
 function spawnBall() {
+  // Move kicking origin to left, center, or right along the penalty arc
+  currentOriginIndex = Math.floor(Math.random() * KICK_ORIGINS.length);
+  const origin = KICK_ORIGINS[currentOriginIndex];
+
   const col = Math.floor(Math.random() * GOAL.cols);
   const row = Math.floor(Math.random() * GOAL.rows);
   const target = getCellCenter(col, row);
 
   ball = {
-    startX: PENALTY_SPOT.x,
-    startY: PENALTY_SPOT.y,
-    x: PENALTY_SPOT.x,
-    y: PENALTY_SPOT.y,
+    startX: origin.x,
+    startY: origin.y,
+    x: origin.x,
+    y: origin.y,
     targetX: target.x,
     targetY: target.y,
     targetCell: { col, row },
@@ -594,11 +618,23 @@ function drawHUD() {
   }
 }
 
+function drawKickOrigin() {
+  if (!ball) return;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(ball.startX, ball.startY + 4, 18, 7, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function render() {
   drawPitch();
   drawGoal();
   drawGoalGrid();
   drawTargetRing();
+  drawKickOrigin();
   drawGoalkeeper();
   drawBall();
   drawHUD();
