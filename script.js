@@ -60,6 +60,15 @@ let goals = 0;
 let level = 1;
 let phase = 1;
 const MAX_PHASE = 8;
+const LEVEL_1_SAVES_REQUIRED = 10;
+let gameState = 'playing'; // 'playing' | 'level_clear'
+let nextLevelBtnHovered = false;
+const NEXT_LEVEL_BTN = {
+  w: 300,
+  h: 48,
+  x: W / 2 - 150,
+  y: H / 2 + 54,
+};
 let shotsTaken = 0;
 let shotFeedback = null; // { text, color, alpha, yOffset }
 
@@ -82,9 +91,9 @@ function spawnBall() {
     targetCell: { col, row },
     progress: 0,
     resolved: false,
-    telegraphMs: 1000, // 1s pulsing target ring before kick
+    telegraphMs: level === 1 ? 1000 : 800, // faster telegraph in Championship
     telegraphElapsed: 0,
-    duration: 900, // ms to reach goal
+    duration: level === 1 ? 900 : 720,     // faster shot in Championship
     pauseMs: 650,  // ms pause before next shot
     waitingMs: 0,
     angle: 0,
@@ -629,6 +638,60 @@ function drawKickOrigin() {
   ctx.restore();
 }
 
+function drawLevelClearOverlay() {
+  if (gameState !== 'level_clear') return;
+
+  ctx.save();
+  // Darkened backdrop
+  ctx.fillStyle = 'rgba(8, 16, 11, 0.82)';
+  ctx.fillRect(0, 0, W, H);
+
+  // Card
+  const cardW = 440;
+  const cardH = 260;
+  const cardX = (W - cardW) / 2;
+  const cardY = (H - cardH) / 2 - 8;
+
+  ctx.fillStyle = 'rgba(20, 34, 25, 0.96)';
+  ctx.strokeStyle = 'rgba(255, 209, 102, 0.65)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(cardX, cardY, cardW, cardH, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // Badge label
+  ctx.font = '700 12px system-ui, sans-serif';
+  ctx.fillStyle = '#52f28a';
+  ctx.fillText('TARGET REACHED: 10 SAVES', W / 2, cardY + 38);
+
+  // Heading
+  ctx.font = '900 32px system-ui, sans-serif';
+  ctx.fillStyle = '#ffd166';
+  ctx.fillText('LEVEL 1 CLEAR!', W / 2, cardY + 76);
+
+  // Stats line
+  ctx.font = '600 15px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.fillText(`SCORE: ${score}   |   SAVES: ${saves}   |   CONCEDED: ${goals}`, W / 2, cardY + 124);
+
+  // Next Level: Championship button
+  const b = NEXT_LEVEL_BTN;
+  ctx.fillStyle = nextLevelBtnHovered ? '#ffe082' : '#ffd166';
+  ctx.beginPath();
+  ctx.roundRect(b.x, b.y, b.w, b.h, 10);
+  ctx.fill();
+
+  ctx.font = '800 15px system-ui, sans-serif';
+  ctx.fillStyle = '#101813';
+  ctx.fillText('NEXT LEVEL: CHAMPIONSHIP', W / 2, b.y + b.h / 2 + 1);
+
+  ctx.restore();
+}
+
 function render() {
   drawPitch();
   drawGoal();
@@ -638,6 +701,7 @@ function render() {
   drawGoalkeeper();
   drawBall();
   drawHUD();
+  drawLevelClearOverlay();
 }
 
 canvas.addEventListener('mousemove', (event) => {
@@ -646,6 +710,12 @@ canvas.addEventListener('mousemove', (event) => {
   const scaleY = canvas.height / rect.height;
   const x = (event.clientX - rect.left) * scaleX;
   const y = (event.clientY - rect.top) * scaleY;
+
+  if (gameState === 'level_clear') {
+    nextLevelBtnHovered = isPointInNextLevelBtn(x, y);
+    canvas.style.cursor = nextLevelBtnHovered ? 'pointer' : 'default';
+    return;
+  }
 
   const nextCell = getCellAtPoint(x, y);
   const changed =
@@ -681,7 +751,26 @@ function updateKeeper() {
   }
 }
 
+function startNextLevel() {
+  level = 2;
+  phase = 1;
+  shotsTaken = 0;
+  shotFeedback = null;
+  keeperCell = { col: 1, row: 1 };
+  keeperPos = getCellCenter(1, 1);
+  gameState = 'playing';
+  nextLevelBtnHovered = false;
+  spawnBall();
+}
+
+function isPointInNextLevelBtn(x, y) {
+  const b = NEXT_LEVEL_BTN;
+  return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+}
+
 function updateBall(dt) {
+  if (gameState !== 'playing') return;
+
   if (!ball) {
     spawnBall();
     return;
@@ -725,6 +814,11 @@ function updateBall(dt) {
       shotsTaken += 1;
       if (shotsTaken % 3 === 0 && phase < MAX_PHASE) {
         phase += 1;
+      }
+
+      if (level === 1 && saves >= LEVEL_1_SAVES_REQUIRED) {
+        gameState = 'level_clear';
+        shotFeedback = null;
       }
     }
   } else {
@@ -772,6 +866,13 @@ canvas.addEventListener('click', (event) => {
   const x = (event.clientX - rect.left) * scaleX;
   const y = (event.clientY - rect.top) * scaleY;
 
+  if (gameState === 'level_clear') {
+    if (isPointInNextLevelBtn(x, y)) {
+      startNextLevel();
+    }
+    return;
+  }
+
   const clickedCell = getCellAtPoint(x, y);
   if (clickedCell) {
     moveKeeperTo(clickedCell.col, clickedCell.row);
@@ -780,6 +881,15 @@ canvas.addEventListener('click', (event) => {
 
 window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
+
+  if (gameState === 'level_clear') {
+    if (key === 'enter' || key === ' ') {
+      event.preventDefault();
+      startNextLevel();
+    }
+    return;
+  }
+
   let dCol = 0;
   let dRow = 0;
 
