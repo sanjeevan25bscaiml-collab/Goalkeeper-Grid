@@ -49,6 +49,8 @@ function spawnBall() {
     targetY: target.y,
     targetCell: { col, row },
     progress: 0,
+    telegraphMs: 1000, // 1s pulsing target ring before kick
+    telegraphElapsed: 0,
     duration: 900, // ms to reach goal
     pauseMs: 650,  // ms pause before next shot
     waitingMs: 0,
@@ -489,10 +491,39 @@ function drawBall() {
   ctx.restore();
 }
 
+function drawTargetRing() {
+  if (!ball || ball.progress >= 1) return;
+
+  const { col, row } = ball.targetCell;
+  const center = getCellCenter(col, row);
+  const maxR = Math.min(GOAL.w / GOAL.cols, GOAL.h / GOAL.rows) * 0.42;
+
+  // Pulse smoothly (faster as the shot gets closer)
+  const timeNorm = ball.telegraphElapsed / ball.telegraphMs;
+  const pulse = (Math.sin(performance.now() * 0.012) + 1) * 0.5;
+  const ringR = maxR * (0.6 + 0.35 * pulse);
+  const alpha = 0.45 + 0.45 * pulse;
+
+  ctx.save();
+  ctx.strokeStyle = `rgba(255, 80, 80, ${alpha.toFixed(2)})`;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(center.x, center.y, ringR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Inner dot/crosshair hint
+  ctx.fillStyle = `rgba(255, 110, 110, ${(0.3 + 0.4 * Math.min(1, timeNorm)).toFixed(2)})`;
+  ctx.beginPath();
+  ctx.arc(center.x, center.y, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 function render() {
   drawPitch();
   drawGoal();
   drawGoalGrid();
+  drawTargetRing();
   drawGoalkeeper();
   drawBall();
 }
@@ -541,6 +572,11 @@ function updateKeeper() {
 function updateBall(dt) {
   if (!ball) {
     spawnBall();
+    return;
+  }
+
+  if (ball.telegraphElapsed < ball.telegraphMs) {
+    ball.telegraphElapsed = Math.min(ball.telegraphMs, ball.telegraphElapsed + dt);
     return;
   }
 
