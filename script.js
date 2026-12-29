@@ -217,9 +217,13 @@ let level = 1;
 let phase = 1;
 const MAX_PHASE = 8;
 const LEVEL_1_SAVES_REQUIRED = 10;
+const LEVEL_2_SAVES_REQUIRED = 15;
+const HIGH_SCORE_KEY = 'goalkeeper_grid_high_score';
+let highScore = Number(localStorage.getItem(HIGH_SCORE_KEY) || 0);
 const MAX_LIVES = 3;
 let lives = MAX_LIVES;
-let gameState = 'playing'; // 'playing' | 'level_clear' | 'game_over'
+// Complete state machine: 'start_menu' | 'playing' | 'level_clear' | 'victory' | 'game_over'
+let gameState = 'start_menu';
 let nextLevelBtnHovered = false;
 const NEXT_LEVEL_BTN = {
   w: 300,
@@ -227,6 +231,17 @@ const NEXT_LEVEL_BTN = {
   x: W / 2 - 150,
   y: H / 2 + 54,
 };
+
+function updateHighScore() {
+  if (score > highScore) {
+    highScore = score;
+    try {
+      localStorage.setItem(HIGH_SCORE_KEY, String(highScore));
+    } catch (_) {
+      // Ignore storage errors (e.g. private mode)
+    }
+  }
+}
 let shotsTaken = 0;
 let shotFeedback = null; // { text, color, alpha, yOffset }
 let goalNetFlashMs = 0;  // warning net pulse & shake timer when a goal is scored
@@ -1140,6 +1155,106 @@ function drawGameOverOverlay() {
   ctx.restore();
 }
 
+function drawStartMenuOverlay() {
+  if (gameState !== 'start_menu') return;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(8, 16, 11, 0.80)';
+  ctx.fillRect(0, 0, W, H);
+
+  const cardW = 460;
+  const cardH = 290;
+  const cardX = (W - cardW) / 2;
+  const cardY = (H - cardH) / 2 - 8;
+
+  ctx.fillStyle = 'rgba(18, 32, 24, 0.96)';
+  ctx.strokeStyle = 'rgba(82, 242, 138, 0.65)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(cardX, cardY, cardW, cardH, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  ctx.font = '700 12px system-ui, sans-serif';
+  ctx.fillStyle = '#52f28a';
+  ctx.fillText('DEFEND THE GOAL', W / 2, cardY + 38);
+
+  ctx.font = '900 34px system-ui, sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText('GOALKEEPER GRID', W / 2, cardY + 76);
+
+  ctx.font = '600 13px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+  ctx.fillText('Arrow Keys / WASD / Click to move  •  Space to Dive', W / 2, cardY + 116);
+
+  ctx.font = '700 15px system-ui, sans-serif';
+  ctx.fillStyle = '#ffd166';
+  ctx.fillText(`HIGH SCORE: ${highScore}`, W / 2, cardY + 152);
+
+  const b = NEXT_LEVEL_BTN;
+  ctx.fillStyle = nextLevelBtnHovered ? '#72f7a0' : '#52f28a';
+  ctx.beginPath();
+  ctx.roundRect(b.x, b.y, b.w, b.h, 10);
+  ctx.fill();
+
+  ctx.font = '800 16px system-ui, sans-serif';
+  ctx.fillStyle = '#101813';
+  ctx.fillText('START GAME', W / 2, b.y + b.h / 2 + 1);
+
+  ctx.restore();
+}
+
+function drawVictoryOverlay() {
+  if (gameState !== 'victory') return;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(8, 16, 11, 0.84)';
+  ctx.fillRect(0, 0, W, H);
+
+  const cardW = 460;
+  const cardH = 270;
+  const cardX = (W - cardW) / 2;
+  const cardY = (H - cardH) / 2 - 8;
+
+  ctx.fillStyle = 'rgba(22, 34, 24, 0.96)';
+  ctx.strokeStyle = 'rgba(255, 209, 102, 0.8)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.roundRect(cardX, cardY, cardW, cardH, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  ctx.font = '700 12px system-ui, sans-serif';
+  ctx.fillStyle = '#ffd166';
+  ctx.fillText('CHAMPIONSHIP CLEARED!', W / 2, cardY + 38);
+
+  ctx.font = '900 34px system-ui, sans-serif';
+  ctx.fillStyle = '#52f28a';
+  ctx.fillText('VICTORY!', W / 2, cardY + 76);
+
+  ctx.font = '600 15px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.fillText(`SCORE: ${score}   |   SAVES: ${saves}   |   BEST: ${highScore}`, W / 2, cardY + 124);
+
+  const b = NEXT_LEVEL_BTN;
+  ctx.fillStyle = nextLevelBtnHovered ? '#ffe082' : '#ffd166';
+  ctx.beginPath();
+  ctx.roundRect(b.x, b.y, b.w, b.h, 10);
+  ctx.fill();
+
+  ctx.font = '800 15px system-ui, sans-serif';
+  ctx.fillStyle = '#101813';
+  ctx.fillText('PLAY AGAIN', W / 2, b.y + b.h / 2 + 1);
+
+  ctx.restore();
+}
+
 function render() {
   drawPitch();
   drawGoal();
@@ -1151,7 +1266,9 @@ function render() {
   drawBall();
   drawParticles();
   drawHUD();
+  drawStartMenuOverlay();
   drawLevelClearOverlay();
+  drawVictoryOverlay();
   drawGameOverOverlay();
 }
 
@@ -1162,7 +1279,8 @@ canvas.addEventListener('mousemove', (event) => {
   const x = (event.clientX - rect.left) * scaleX;
   const y = (event.clientY - rect.top) * scaleY;
 
-  if (gameState === 'level_clear' || gameState === 'game_over') {
+  const isOverlay = gameState !== 'playing';
+  if (isOverlay) {
     nextLevelBtnHovered = isPointInNextLevelBtn(x, y);
     canvas.style.cursor = nextLevelBtnHovered ? 'pointer' : 'default';
     return;
@@ -1370,6 +1488,7 @@ function updateBall(dt) {
           const mult = getMultiplier();
           const points = 100 * mult;
           score += points;
+          updateHighScore();
           playGloveSlap();
           playCrowdCheer();
           spawnSaveParticles(ball.targetX, ball.targetY, streak >= 2);
@@ -1394,11 +1513,18 @@ function updateBall(dt) {
         }
 
         if (lives <= 0) {
+          updateHighScore();
           gameState = 'game_over';
           shotFeedback = null;
           return;
         } else if (level === 1 && saves >= LEVEL_1_SAVES_REQUIRED) {
+          updateHighScore();
           gameState = 'level_clear';
+          shotFeedback = null;
+          return;
+        } else if (level === 2 && saves >= LEVEL_1_SAVES_REQUIRED + LEVEL_2_SAVES_REQUIRED) {
+          updateHighScore();
+          gameState = 'victory';
           shotFeedback = null;
           return;
         }
@@ -1453,7 +1579,7 @@ canvas.addEventListener('click', (event) => {
   const x = (event.clientX - rect.left) * scaleX;
   const y = (event.clientY - rect.top) * scaleY;
 
-  if (gameState === 'level_clear' || gameState === 'game_over') {
+  if (gameState !== 'playing') {
     if (isPointInNextLevelBtn(x, y)) {
       if (gameState === 'level_clear') startNextLevel();
       else restartGame();
@@ -1471,7 +1597,7 @@ window.addEventListener('keydown', (event) => {
   ensureAudio();
   const key = event.key.toLowerCase();
 
-  if (gameState === 'level_clear' || gameState === 'game_over') {
+  if (gameState !== 'playing') {
     if (key === 'enter' || key === ' ') {
       event.preventDefault();
       if (gameState === 'level_clear') startNextLevel();
