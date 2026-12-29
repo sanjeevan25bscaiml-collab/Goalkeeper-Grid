@@ -1,0 +1,209 @@
+const canvas = document.getElementById('pitchCanvas');
+const ctx = canvas.getContext('2d');
+
+const W = canvas.width;  // 800
+const H = canvas.height; // 600
+
+function drawPitch() {
+  // Base grass fill
+  ctx.fillStyle = '#2f8a3e';
+  ctx.fillRect(0, 0, W, H);
+
+  // Alternating horizontal mowed grass stripes
+  const stripeHeight = 40;
+  for (let y = 0; y < H; y += stripeHeight) {
+    if ((y / stripeHeight) % 2 === 0) {
+      ctx.fillStyle = '#369946';
+    } else {
+      ctx.fillStyle = '#2b8039';
+    }
+    ctx.fillRect(0, y, W, stripeHeight);
+  }
+
+  // Subtle vignette for depth
+  const vignette = ctx.createRadialGradient(W / 2, H / 2, 160, W / 2, H / 2, 540);
+  vignette.addColorStop(0, 'rgba(255, 255, 255, 0.05)');
+  vignette.addColorStop(1, 'rgba(0, 0, 0, 0.28)');
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, W, H);
+
+  // Pitch markings (front-facing penalty box perspective)
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Goal line running across behind/under the goal
+  const goalLineY = 230;
+  ctx.beginPath();
+  ctx.moveTo(40, goalLineY);
+  ctx.lineTo(W - 40, goalLineY);
+  ctx.stroke();
+
+  // Outer touchlines going down toward the viewer
+  ctx.beginPath();
+  ctx.moveTo(40, goalLineY);
+  ctx.lineTo(40, H - 20);
+  ctx.moveTo(W - 40, goalLineY);
+  ctx.lineTo(W - 40, H - 20);
+  ctx.stroke();
+
+  // 6-yard goal area box
+  const sixYardW = 460;
+  const sixYardH = 95;
+  const sixYardX = (W - sixYardW) / 2;
+  ctx.strokeRect(sixYardX, goalLineY, sixYardW, sixYardH);
+
+  // 18-yard penalty area box
+  const penW = 660;
+  const penH = 260;
+  const penX = (W - penW) / 2;
+  ctx.strokeRect(penX, goalLineY, penW, penH);
+
+  // Penalty spot
+  const penSpotY = goalLineY + 195;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+  ctx.beginPath();
+  ctx.arc(W / 2, penSpotY, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Penalty arc ("D") outside the 18-yard box
+  ctx.beginPath();
+  ctx.arc(W / 2, penSpotY, 92, 0.25 * Math.PI, 0.75 * Math.PI);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawGoal() {
+  const goalW = 420;
+  const goalH = 155;
+  const goalX = (W - goalW) / 2; // 190
+  const goalY = 75;              // top crossbar
+  const goalBottom = goalY + goalH; // 230 (sits on goal line)
+  const depth = 36;              // back net inset for subtle depth
+  const backX = goalX + depth;
+  const backW = goalW - depth * 2;
+  const backY = goalY + 26;
+  const backBottom = goalBottom - 16;
+
+  // Soft shadow cast on the grass behind/around the goal
+  ctx.save();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+  ctx.beginPath();
+  ctx.moveTo(goalX - 6, goalBottom + 2);
+  ctx.lineTo(goalX + goalW + 6, goalBottom + 2);
+  ctx.lineTo(goalX + goalW - 14, goalBottom + 22);
+  ctx.lineTo(goalX + 14, goalBottom + 22);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Shaded interior inside the goal
+  ctx.save();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+  ctx.beginPath();
+  ctx.moveTo(goalX, goalY);
+  ctx.lineTo(goalX + goalW, goalY);
+  ctx.lineTo(goalX + goalW, goalBottom);
+  ctx.lineTo(goalX, goalBottom);
+  ctx.closePath();
+  ctx.fill();
+
+  // Net mesh on the back panel
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
+  ctx.lineWidth = 1.25;
+  const cols = 20;
+  const rows = 8;
+
+  ctx.beginPath();
+  // Vertical back net lines
+  for (let i = 0; i <= cols; i++) {
+    const t = i / cols;
+    const x = backX + t * backW;
+    ctx.moveTo(x, backY);
+    ctx.lineTo(x, backBottom);
+  }
+  // Horizontal back net lines
+  for (let j = 0; j <= rows; j++) {
+    const t = j / rows;
+    const y = backY + t * (backBottom - backY);
+    ctx.moveTo(backX, y);
+    ctx.lineTo(backX + backW, y);
+  }
+
+  // Connecting top roof net lines
+  for (let i = 0; i <= cols; i++) {
+    const t = i / cols;
+    const frontX = goalX + t * goalW;
+    const rearX = backX + t * backW;
+    ctx.moveTo(frontX, goalY);
+    ctx.lineTo(rearX, backY);
+  }
+
+  // Connecting side net lines (left & right)
+  for (let j = 0; j <= rows; j++) {
+    const t = j / rows;
+    const frontY = goalY + t * goalH;
+    const rearY = backY + t * (backBottom - backY);
+    ctx.moveTo(goalX, frontY);
+    ctx.lineTo(backX, rearY);
+
+    ctx.moveTo(goalX + goalW, frontY);
+    ctx.lineTo(backX + backW, rearY);
+  }
+  ctx.stroke();
+
+  // Back frame stanchions (subtle grey-white)
+  ctx.strokeStyle = 'rgba(225, 232, 235, 0.75)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(backX, backBottom);
+  ctx.lineTo(backX, backY);
+  ctx.lineTo(backX + backW, backY);
+  ctx.lineTo(backX + backW, backBottom);
+  ctx.stroke();
+
+  // Large white goal frame (front posts + crossbar)
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Outer shadow border for crisp contrast
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.32)';
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.moveTo(goalX, goalBottom);
+  ctx.lineTo(goalX, goalY);
+  ctx.lineTo(goalX + goalW, goalY);
+  ctx.lineTo(goalX + goalW, goalBottom);
+  ctx.stroke();
+
+  // Main white frame
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(goalX, goalBottom);
+  ctx.lineTo(goalX, goalY);
+  ctx.lineTo(goalX + goalW, goalY);
+  ctx.lineTo(goalX + goalW, goalBottom);
+  ctx.stroke();
+
+  // Subtle metallic highlight along crossbar & posts
+  ctx.strokeStyle = 'rgba(220, 232, 240, 0.8)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(goalX - 2, goalBottom - 2);
+  ctx.lineTo(goalX - 2, goalY - 2);
+  ctx.lineTo(goalX + goalW + 2, goalY - 2);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function render() {
+  drawPitch();
+  drawGoal();
+}
+
+render();
