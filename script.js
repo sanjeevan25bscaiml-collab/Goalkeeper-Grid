@@ -1,6 +1,155 @@
 const canvas = document.getElementById('pitchCanvas');
 const ctx = canvas.getContext('2d');
 
+// Web Audio API sound effects (synthesized, no external files)
+let audioCtx = null;
+
+function ensureAudio() {
+  if (!audioCtx) {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx) {
+      audioCtx = new AudioCtx();
+    }
+  }
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
+  return audioCtx;
+}
+
+function createNoiseBuffer(ctx, durationSec) {
+  const sampleRate = ctx.sampleRate;
+  const length = Math.floor(sampleRate * durationSec);
+  const buffer = ctx.createBuffer(1, length, sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < length; i++) {
+    data[i] = Math.random() * 2 - 1;
+  }
+  return buffer;
+}
+
+function playWhistle() {
+  const ac = ensureAudio();
+  if (!ac) return;
+  const now = ac.currentTime;
+
+  const osc = ac.createOscillator();
+  const lfo = ac.createOscillator();
+  const lfoGain = ac.createGain();
+  const gain = ac.createGain();
+
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(2650, now);
+  osc.frequency.linearRampToValueAtTime(2550, now + 0.35);
+
+  lfo.frequency.setValueAtTime(38, now);
+  lfoGain.gain.setValueAtTime(55, now);
+  lfo.connect(lfoGain);
+  lfoGain.connect(osc.frequency);
+
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.linearRampToValueAtTime(0.14, now + 0.02);
+  gain.gain.setValueAtTime(0.14, now + 0.25);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+
+  osc.connect(gain);
+  gain.connect(ac.destination);
+  osc.start(now);
+  lfo.start(now);
+  osc.stop(now + 0.45);
+  lfo.stop(now + 0.45);
+}
+
+function playKickThud() {
+  const ac = ensureAudio();
+  if (!ac) return;
+  const now = ac.currentTime;
+
+  const osc = ac.createOscillator();
+  const gain = ac.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(150, now);
+  osc.frequency.exponentialRampToValueAtTime(42, now + 0.14);
+
+  gain.gain.setValueAtTime(0.28, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+  osc.connect(gain);
+  gain.connect(ac.destination);
+  osc.start(now);
+  osc.stop(now + 0.18);
+}
+
+function playGloveSlap() {
+  const ac = ensureAudio();
+  if (!ac) return;
+  const now = ac.currentTime;
+
+  const noise = ac.createBufferSource();
+  noise.buffer = createNoiseBuffer(ac, 0.08);
+  const filter = ac.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(1800, now);
+  filter.Q.setValueAtTime(1.2, now);
+
+  const gain = ac.createGain();
+  gain.gain.setValueAtTime(0.32, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+
+  noise.connect(filter);
+  filter.connect(gain);
+  gain.connect(ac.destination);
+  noise.start(now);
+}
+
+function playCrowdCheer() {
+  const ac = ensureAudio();
+  if (!ac) return;
+  const now = ac.currentTime;
+
+  const noise = ac.createBufferSource();
+  noise.buffer = createNoiseBuffer(ac, 0.7);
+  const filter = ac.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(900, now);
+  filter.frequency.linearRampToValueAtTime(1400, now + 0.25);
+  filter.Q.setValueAtTime(0.7, now);
+
+  const gain = ac.createGain();
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.linearRampToValueAtTime(0.14, now + 0.12);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+
+  noise.connect(filter);
+  filter.connect(gain);
+  gain.connect(ac.destination);
+  noise.start(now);
+}
+
+function playCrowdGroan() {
+  const ac = ensureAudio();
+  if (!ac) return;
+  const now = ac.currentTime;
+
+  const noise = ac.createBufferSource();
+  noise.buffer = createNoiseBuffer(ac, 0.75);
+  const filter = ac.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(420, now);
+  filter.frequency.linearRampToValueAtTime(240, now + 0.65);
+  filter.Q.setValueAtTime(1.4, now);
+
+  const gain = ac.createGain();
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.linearRampToValueAtTime(0.16, now + 0.1);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+
+  noise.connect(filter);
+  filter.connect(gain);
+  gain.connect(ac.destination);
+  noise.start(now);
+}
+
 const W = canvas.width;  // 800
 const H = canvas.height; // 600
 
@@ -210,6 +359,7 @@ function createBall(origin, initialCell, delayMs = 0) {
     trail: [],
     telegraphMs: level === 1 ? 1000 : 800, // faster telegraph in Championship
     telegraphElapsed: 0,
+    kicked: false,
     duration,
     pauseMs: 650,  // ms pause before next shot
     waitingMs: 0,
@@ -1101,6 +1251,7 @@ function startNextLevel() {
   keeperPos = getCellCenter(keeperCell.col, keeperCell.row);
   gameState = 'playing';
   nextLevelBtnHovered = false;
+  playWhistle();
   spawnBall();
 }
 
@@ -1124,6 +1275,7 @@ function restartGame() {
   keeperPos = getCellCenter(keeperCell.col, keeperCell.row);
   gameState = 'playing';
   nextLevelBtnHovered = false;
+  playWhistle();
   spawnBall();
 }
 
@@ -1166,6 +1318,10 @@ function updateBall(dt) {
 
     if (ball.progress < 1) {
       allDone = false;
+      if (!ball.kicked) {
+        ball.kicked = true;
+        playKickThud();
+      }
       ball.progress = Math.min(1, ball.progress + dt / ball.duration);
       const t = ball.progress;
       // Slight ease-out for a natural kick feel
@@ -1214,6 +1370,8 @@ function updateBall(dt) {
           const mult = getMultiplier();
           const points = 100 * mult;
           score += points;
+          playGloveSlap();
+          playCrowdCheer();
           spawnSaveParticles(ball.targetX, ball.targetY, streak >= 2);
           shotFeedback = {
             text: mult > 1 ? `SAVE! +${points} (${mult}x)` : `SAVE! +${points}`,
@@ -1226,6 +1384,7 @@ function updateBall(dt) {
           streak = 0;
           lives = Math.max(0, lives - 1);
           goalNetFlashMs = 600;
+          playCrowdGroan();
           shotFeedback = { text: 'GOAL!', color: '#ff5c5c', alpha: 1, yOffset: 0 };
         }
 
@@ -1287,6 +1446,7 @@ function moveKeeperTo(col, row) {
 }
 
 canvas.addEventListener('click', (event) => {
+  ensureAudio();
   const rect = canvas.getBoundingClientRect();
   const scaleX = canvas.width / rect.width;
   const scaleY = canvas.height / rect.height;
@@ -1308,6 +1468,7 @@ canvas.addEventListener('click', (event) => {
 });
 
 window.addEventListener('keydown', (event) => {
+  ensureAudio();
   const key = event.key.toLowerCase();
 
   if (gameState === 'level_clear' || gameState === 'game_over') {
