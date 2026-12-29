@@ -57,6 +57,10 @@ let ball = null;
 let score = 0;
 let saves = 0;
 let goals = 0;
+let streak = 0;
+function getMultiplier() {
+  return Math.min(5, 1 + Math.floor(streak / 2));
+}
 let level = 1;
 let phase = 1;
 const MAX_PHASE = 8;
@@ -476,18 +480,24 @@ function drawGoalkeeper() {
   ctx.fill();
 
   // Goalkeeper gloves (white with dark cuff & palm outline)
+  const goldenGlow = streak >= 2;
   const drawGlove = (gx, gy, flip) => {
     ctx.save();
     ctx.translate(gx, gy);
     ctx.scale(flip, 1);
 
+    if (goldenGlow) {
+      ctx.shadowColor = '#ffd166';
+      ctx.shadowBlur = 14 + Math.sin(performance.now() * 0.01) * 4;
+    }
+
     // Cuff
-    ctx.fillStyle = '#1d2430';
+    ctx.fillStyle = goldenGlow ? '#ffd166' : '#1d2430';
     ctx.fillRect(-3.5, 2, 7, 3);
 
     // Glove palm
-    ctx.fillStyle = '#f8f9fa';
-    ctx.strokeStyle = '#2b2d42';
+    ctx.fillStyle = goldenGlow ? '#fff3b0' : '#f8f9fa';
+    ctx.strokeStyle = goldenGlow ? '#d4a017' : '#2b2d42';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.roundRect(-4.5, -5, 9, 8, 3);
@@ -692,6 +702,26 @@ function drawHUD() {
   ctx.fillText('LIVES', 510, 16);
   for (let i = 0; i < MAX_LIVES; i++) {
     drawMiniGlove(484 + i * 26, 33, i < lives);
+  }
+
+  // Streak & multiplier pill below the top HUD when streak >= 1
+  if (streak > 0) {
+    const mult = getMultiplier();
+    const isGolden = streak >= 2;
+    const label = mult > 1 ? `STREAK: ${streak}  (${mult}x)` : `STREAK: ${streak}`;
+    ctx.fillStyle = isGolden ? 'rgba(255, 209, 102, 0.22)' : 'rgba(12, 20, 15, 0.68)';
+    ctx.strokeStyle = isGolden ? '#ffd166' : 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(W - 178, 56, 164, 26, 13);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '700 12px system-ui, sans-serif';
+    ctx.fillStyle = isGolden ? '#ffd166' : '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, W - 96, 69);
   }
 
   ctx.restore();
@@ -914,6 +944,7 @@ function restartGame() {
   score = 0;
   saves = 0;
   goals = 0;
+  streak = 0;
   lives = MAX_LIVES;
   level = 1;
   phase = 1;
@@ -990,10 +1021,19 @@ function updateBall(dt) {
 
       if (isSave) {
         saves += 1;
-        score += 100;
-        shotFeedback = { text: 'SAVE!', color: '#52f28a', alpha: 1, yOffset: 0 };
+        streak += 1;
+        const mult = getMultiplier();
+        const points = 100 * mult;
+        score += points;
+        shotFeedback = {
+          text: mult > 1 ? `SAVE! +${points} (${mult}x)` : `SAVE! +${points}`,
+          color: mult > 1 ? '#ffd166' : '#52f28a',
+          alpha: 1,
+          yOffset: 0,
+        };
       } else {
         goals += 1;
+        streak = 0;
         lives = Math.max(0, lives - 1);
         shotFeedback = { text: 'GOAL!', color: '#ff5c5c', alpha: 1, yOffset: 0 };
       }
