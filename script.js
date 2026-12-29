@@ -61,7 +61,9 @@ let level = 1;
 let phase = 1;
 const MAX_PHASE = 8;
 const LEVEL_1_SAVES_REQUIRED = 10;
-let gameState = 'playing'; // 'playing' | 'level_clear'
+const MAX_LIVES = 3;
+let lives = MAX_LIVES;
+let gameState = 'playing'; // 'playing' | 'level_clear' | 'game_over'
 let nextLevelBtnHovered = false;
 const NEXT_LEVEL_BTN = {
   w: 300,
@@ -615,6 +617,33 @@ function drawTargetRing() {
   ctx.restore();
 }
 
+function drawMiniGlove(x, y, active) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalAlpha = active ? 1 : 0.25;
+
+  // Cuff
+  ctx.fillStyle = active ? '#ff9f1c' : '#555';
+  ctx.fillRect(-3.5, 4, 7, 3);
+
+  // Palm
+  ctx.fillStyle = active ? '#f8f9fa' : '#444';
+  ctx.strokeStyle = active ? '#1d2430' : '#222';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(-4.5, -5, 9, 9, 3);
+  ctx.fill();
+  ctx.stroke();
+
+  // Thumb
+  ctx.beginPath();
+  ctx.roundRect(3, -1, 3, 4, 1.5);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 function drawHUD() {
   // Clean top HUD bar spanning the canvas width
   ctx.save();
@@ -629,21 +658,19 @@ function drawHUD() {
   ctx.stroke();
 
   const items = [
-    { label: 'SCORE', value: `${score}`, color: '#ffd166', x: 105 },
-    { label: 'SAVES', value: `${saves}`, color: '#52f28a', x: 265 },
-    { label: 'CONCEDED', value: `${goals}`, color: '#ff6b6b', x: 445 },
-    { label: 'PHASE', value: `Level ${level} - Phase ${phase}`, color: '#ffffff', x: 665 },
+    { label: 'SCORE', value: `${score}`, color: '#ffd166', x: 75 },
+    { label: 'SAVES', value: `${saves}`, color: '#52f28a', x: 200 },
+    { label: 'CONCEDED', value: `${goals}`, color: '#ff6b6b', x: 340 },
+    { label: 'PHASE', value: `L${level} - P${phase}`, color: '#ffffff', x: 695 },
   ];
 
   // Subtle vertical dividers
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
   ctx.beginPath();
-  ctx.moveTo(185, 10);
-  ctx.lineTo(185, 38);
-  ctx.moveTo(345, 10);
-  ctx.lineTo(345, 38);
-  ctx.moveTo(545, 10);
-  ctx.lineTo(545, 38);
+  for (const dx of [138, 265, 420, 600]) {
+    ctx.moveTo(dx, 10);
+    ctx.lineTo(dx, 38);
+  }
   ctx.stroke();
 
   ctx.textAlign = 'center';
@@ -658,6 +685,15 @@ function drawHUD() {
     ctx.fillStyle = item.color;
     ctx.fillText(item.value, item.x, 33);
   }
+
+  // Glove lives section
+  ctx.font = '600 10px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+  ctx.fillText('LIVES', 510, 16);
+  for (let i = 0; i < MAX_LIVES; i++) {
+    drawMiniGlove(484 + i * 26, 33, i < lives);
+  }
+
   ctx.restore();
 
   // Floating shot outcome banner ("SAVE!" / "GOAL!")
@@ -746,6 +782,54 @@ function drawLevelClearOverlay() {
   ctx.restore();
 }
 
+function drawGameOverOverlay() {
+  if (gameState !== 'game_over') return;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(8, 12, 10, 0.85)';
+  ctx.fillRect(0, 0, W, H);
+
+  const cardW = 440;
+  const cardH = 260;
+  const cardX = (W - cardW) / 2;
+  const cardY = (H - cardH) / 2 - 8;
+
+  ctx.fillStyle = 'rgba(28, 18, 18, 0.96)';
+  ctx.strokeStyle = 'rgba(255, 92, 92, 0.7)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(cardX, cardY, cardW, cardH, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  ctx.font = '700 12px system-ui, sans-serif';
+  ctx.fillStyle = '#ff6b6b';
+  ctx.fillText('ALL 3 GLOVE LIVES LOST', W / 2, cardY + 38);
+
+  ctx.font = '900 34px system-ui, sans-serif';
+  ctx.fillStyle = '#ff5c5c';
+  ctx.fillText('GAME OVER', W / 2, cardY + 76);
+
+  ctx.font = '600 15px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.fillText(`SCORE: ${score}   |   SAVES: ${saves}   |   L${level} - P${phase}`, W / 2, cardY + 124);
+
+  const b = NEXT_LEVEL_BTN;
+  ctx.fillStyle = nextLevelBtnHovered ? '#ff8a8a' : '#ff5c5c';
+  ctx.beginPath();
+  ctx.roundRect(b.x, b.y, b.w, b.h, 10);
+  ctx.fill();
+
+  ctx.font = '800 15px system-ui, sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText('PLAY AGAIN', W / 2, b.y + b.h / 2 + 1);
+
+  ctx.restore();
+}
+
 function render() {
   drawPitch();
   drawGoal();
@@ -756,6 +840,7 @@ function render() {
   drawBall();
   drawHUD();
   drawLevelClearOverlay();
+  drawGameOverOverlay();
 }
 
 canvas.addEventListener('mousemove', (event) => {
@@ -765,7 +850,7 @@ canvas.addEventListener('mousemove', (event) => {
   const x = (event.clientX - rect.left) * scaleX;
   const y = (event.clientY - rect.top) * scaleY;
 
-  if (gameState === 'level_clear') {
+  if (gameState === 'level_clear' || gameState === 'game_over') {
     nextLevelBtnHovered = isPointInNextLevelBtn(x, y);
     canvas.style.cursor = nextLevelBtnHovered ? 'pointer' : 'default';
     return;
@@ -816,6 +901,28 @@ function startNextLevel() {
   GOAL.w = 480;
   GOAL.x = (W - GOAL.w) / 2; // 160
   GOAL.cols = 4;
+  GOAL.rows = 3;
+
+  keeperCell = { col: 1, row: 1 };
+  keeperPos = getCellCenter(keeperCell.col, keeperCell.row);
+  gameState = 'playing';
+  nextLevelBtnHovered = false;
+  spawnBall();
+}
+
+function restartGame() {
+  score = 0;
+  saves = 0;
+  goals = 0;
+  lives = MAX_LIVES;
+  level = 1;
+  phase = 1;
+  shotsTaken = 0;
+  shotFeedback = null;
+
+  GOAL.w = 420;
+  GOAL.x = (W - GOAL.w) / 2;
+  GOAL.cols = 3;
   GOAL.rows = 3;
 
   keeperCell = { col: 1, row: 1 };
@@ -887,6 +994,7 @@ function updateBall(dt) {
         shotFeedback = { text: 'SAVE!', color: '#52f28a', alpha: 1, yOffset: 0 };
       } else {
         goals += 1;
+        lives = Math.max(0, lives - 1);
         shotFeedback = { text: 'GOAL!', color: '#ff5c5c', alpha: 1, yOffset: 0 };
       }
 
@@ -895,7 +1003,10 @@ function updateBall(dt) {
         phase += 1;
       }
 
-      if (level === 1 && saves >= LEVEL_1_SAVES_REQUIRED) {
+      if (lives <= 0) {
+        gameState = 'game_over';
+        shotFeedback = null;
+      } else if (level === 1 && saves >= LEVEL_1_SAVES_REQUIRED) {
         gameState = 'level_clear';
         shotFeedback = null;
       }
@@ -945,9 +1056,10 @@ canvas.addEventListener('click', (event) => {
   const x = (event.clientX - rect.left) * scaleX;
   const y = (event.clientY - rect.top) * scaleY;
 
-  if (gameState === 'level_clear') {
+  if (gameState === 'level_clear' || gameState === 'game_over') {
     if (isPointInNextLevelBtn(x, y)) {
-      startNextLevel();
+      if (gameState === 'level_clear') startNextLevel();
+      else restartGame();
     }
     return;
   }
@@ -961,10 +1073,11 @@ canvas.addEventListener('click', (event) => {
 window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
 
-  if (gameState === 'level_clear') {
+  if (gameState === 'level_clear' || gameState === 'game_over') {
     if (key === 'enter' || key === ' ') {
       event.preventDefault();
-      startNextLevel();
+      if (gameState === 'level_clear') startNextLevel();
+      else restartGame();
     }
     return;
   }
