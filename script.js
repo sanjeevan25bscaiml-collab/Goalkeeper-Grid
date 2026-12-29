@@ -26,6 +26,9 @@ function getCellCenter(col, row) {
 
 let keeperCell = { col: 1, row: 1 };
 let keeperPos = getCellCenter(keeperCell.col, keeperCell.row);
+let lastMoveDir = { dc: 1, dr: 0 };
+let diveState = null; // { col, row, remainingMs }
+let diveCooldownMs = 0;
 let animationFrameId = null;
 
 const PENALTY_SPOT = {
@@ -386,6 +389,20 @@ function drawGoalGrid() {
     ctx.strokeStyle = 'rgba(255, 240, 140, 0.85)';
     ctx.lineWidth = 2;
     ctx.strokeRect(hx + 2, hy + 2, cellW - 4, cellH - 4);
+  }
+
+  // Highlight extra adjacent cell covered during a quick dive
+  if (diveState) {
+    const dx = GOAL.x + diveState.col * cellW;
+    const dy = GOAL.y + diveState.row * cellH;
+    const alpha = Math.max(0.2, diveState.remainingMs / 400);
+
+    ctx.fillStyle = `rgba(82, 242, 138, ${(alpha * 0.28).toFixed(2)})`;
+    ctx.fillRect(dx + 2, dy + 2, cellW - 4, cellH - 4);
+
+    ctx.strokeStyle = `rgba(82, 242, 138, ${(alpha * 0.9).toFixed(2)})`;
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(dx + 2, dy + 2, cellW - 4, cellH - 4);
   }
 
   // Subtle dashed 3x3 grid lines
@@ -939,7 +956,17 @@ canvas.addEventListener('mouseleave', () => {
   }
 });
 
-function updateKeeper() {
+function updateKeeper(dt) {
+  if (diveCooldownMs > 0) {
+    diveCooldownMs = Math.max(0, diveCooldownMs - dt);
+  }
+  if (diveState) {
+    diveState.remainingMs -= dt;
+    if (diveState.remainingMs <= 0) {
+      diveState = null;
+    }
+  }
+
   const target = getCellCenter(keeperCell.col, keeperCell.row);
   const dx = target.x - keeperPos.x;
   const dy = target.y - keeperPos.y;
@@ -954,6 +981,28 @@ function updateKeeper() {
     keeperPos.x += dx * speed;
     keeperPos.y += dy * speed;
   }
+}
+
+function triggerDive() {
+  if (gameState !== 'playing' || diveState || diveCooldownMs > 0) return;
+
+  const targetCol = keeperCell.col + lastMoveDir.dc;
+  const targetRow = keeperCell.row + lastMoveDir.dr;
+  if (
+    targetCol < 0 ||
+    targetCol >= GOAL.cols ||
+    targetRow < 0 ||
+    targetRow >= GOAL.rows
+  ) {
+    return;
+  }
+
+  diveState = {
+    col: targetCol,
+    row: targetRow,
+    remainingMs: 400, // 0.4s dive coverage
+  };
+  diveCooldownMs = 300;
 }
 
 function startNextLevel() {
@@ -1070,9 +1119,14 @@ function updateBall(dt) {
 
       if (ball.progress >= 1 && !ball.resolved) {
         ball.resolved = true;
-        const isSave =
+        const onKeeperCell =
           keeperCell.col === ball.targetCell.col &&
           keeperCell.row === ball.targetCell.row;
+        const onDiveCell =
+          diveState !== null &&
+          diveState.col === ball.targetCell.col &&
+          diveState.row === ball.targetCell.row;
+        const isSave = onKeeperCell || onDiveCell;
 
         if (isSave) {
           saves += 1;
@@ -1127,7 +1181,7 @@ function gameLoop(timestamp) {
   const dt = lastTimestamp === null ? 16 : Math.min(64, timestamp - lastTimestamp);
   lastTimestamp = timestamp;
 
-  updateKeeper();
+  updateKeeper(dt);
   updateBall(dt);
   render();
 
@@ -1142,6 +1196,10 @@ function moveKeeperTo(col, row) {
     return;
   }
 
+  lastMoveDir = {
+    dc: Math.sign(nextCol - keeperCell.col),
+    dr: Math.sign(nextRow - keeperCell.row),
+  };
   keeperCell = { col: nextCol, row: nextRow };
 }
 
@@ -1175,6 +1233,12 @@ window.addEventListener('keydown', (event) => {
       if (gameState === 'level_clear') startNextLevel();
       else restartGame();
     }
+    return;
+  }
+
+  if (key === ' ') {
+    event.preventDefault();
+    triggerDive();
     return;
   }
 
