@@ -53,7 +53,7 @@ const KICK_ORIGINS = [
 ];
 
 let currentOriginIndex = 1; // start at center
-let ball = null;
+let balls = [];
 let score = 0;
 let saves = 0;
 let goals = 0;
@@ -91,15 +91,7 @@ function getAdjacentCell(cell) {
   return valid[Math.floor(Math.random() * valid.length)];
 }
 
-function spawnBall() {
-  // Move kicking origin to left, center, or right along the penalty arc
-  currentOriginIndex = Math.floor(Math.random() * KICK_ORIGINS.length);
-  const origin = KICK_ORIGINS[currentOriginIndex];
-
-  const col = Math.floor(Math.random() * GOAL.cols);
-  const row = Math.floor(Math.random() * GOAL.rows);
-  const initialCell = { col, row };
-
+function createBall(origin, initialCell, delayMs = 0) {
   const roll = Math.random();
   const shotType = roll < 0.35 ? 'slow' : roll < 0.7 ? 'fast' : 'curve';
   const isFast = shotType === 'fast';
@@ -115,7 +107,7 @@ function spawnBall() {
       ? (level === 1 ? 1050 : 880)
       : (level === 1 ? 1250 : 1050);
 
-  ball = {
+  return {
     startX: origin.x,
     startY: origin.y,
     x: origin.x,
@@ -126,6 +118,8 @@ function spawnBall() {
     targetX: finalTarget.x,
     targetY: finalTarget.y,
     targetCell: finalCell,
+    delayMs,
+    delayElapsed: 0,
     progress: 0,
     resolved: false,
     shotType,
@@ -141,6 +135,41 @@ function spawnBall() {
     angle: 0,
     scale: 1,
   };
+}
+
+function pickRandomCell(excludeCell = null) {
+  let cell;
+  do {
+    cell = {
+      col: Math.floor(Math.random() * GOAL.cols),
+      row: Math.floor(Math.random() * GOAL.rows),
+    };
+  } while (
+    excludeCell &&
+    cell.col === excludeCell.col &&
+    cell.row === excludeCell.row
+  );
+  return cell;
+}
+
+function spawnBall() {
+  // Move kicking origin to left, center, or right along the penalty arc
+  currentOriginIndex = Math.floor(Math.random() * KICK_ORIGINS.length);
+  const origin1 = KICK_ORIGINS[currentOriginIndex];
+  const cell1 = pickRandomCell();
+
+  const isDoubleShot = Math.random() < 0.18;
+  if (isDoubleShot) {
+    const origin2 = KICK_ORIGINS[Math.floor(Math.random() * KICK_ORIGINS.length)];
+    const cell2 = pickRandomCell(cell1);
+    balls = [
+      createBall(origin1, cell1, 0),
+      createBall(origin2, cell2, 890), // 0.89s staggered second ball
+    ];
+    shotFeedback = { text: 'DOUBLE SHOT!', color: '#ffd166', alpha: 1, yOffset: 0 };
+  } else {
+    balls = [createBall(origin1, cell1, 0)];
+  }
 }
 
 function drawPitch() {
@@ -520,111 +549,115 @@ function drawGoalkeeper() {
 }
 
 function drawBall() {
-  if (!ball) return;
+  for (const ball of balls) {
+    if (ball.delayElapsed < ball.delayMs) continue;
 
-  const baseRadius = 14;
-  const r = baseRadius * ball.scale;
+    const baseRadius = 14;
+    const r = baseRadius * ball.scale;
 
-  ctx.save();
+    ctx.save();
 
-  // Motion trail for fast shots (red) and curveballs (cyan)
-  if ((ball.isFast || ball.isCurve) && ball.trail.length > 0) {
-    const trailRgb = ball.isCurve ? '64, 224, 255' : '255, 60, 60';
-    for (let i = 0; i < ball.trail.length; i++) {
-      const p = ball.trail[i];
-      const alpha = ((i + 1) / ball.trail.length) * 0.45;
-      const tr = baseRadius * p.scale * (0.45 + 0.5 * ((i + 1) / ball.trail.length));
-      ctx.fillStyle = `rgba(${trailRgb}, ${alpha.toFixed(2)})`;
+    // Motion trail for fast shots (red) and curveballs (cyan)
+    if ((ball.isFast || ball.isCurve) && ball.trail.length > 0) {
+      const trailRgb = ball.isCurve ? '64, 224, 255' : '255, 60, 60';
+      for (let i = 0; i < ball.trail.length; i++) {
+        const p = ball.trail[i];
+        const alpha = ((i + 1) / ball.trail.length) * 0.45;
+        const tr = baseRadius * p.scale * (0.45 + 0.5 * ((i + 1) / ball.trail.length));
+        ctx.fillStyle = `rgba(${trailRgb}, ${alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, tr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Subtle shadow directly below the ball (drops lower when ball is higher in flight)
+    const shadowOffsetY = r * 0.9 + (1 - ball.scale) * 18;
+    ctx.fillStyle = `rgba(0, 0, 0, ${0.28 * (0.5 + ball.scale * 0.5)})`;
+    ctx.beginPath();
+    ctx.ellipse(ball.x, ball.y + shadowOffsetY, r * 0.95, r * 0.35, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.translate(ball.x, ball.y);
+    ctx.rotate(ball.angle);
+
+    // Outer white ball sphere
+    const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.75, '#f0f0f0');
+    grad.addColorStop(1, '#c8cdd0');
+    ctx.fillStyle = grad;
+    ctx.strokeStyle = '#1b1f23';
+    ctx.lineWidth = Math.max(1, r * 0.1);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Center pentagon
+    ctx.fillStyle = '#1b1f23';
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const a = (i * 2 * Math.PI) / 5 - Math.PI / 2;
+      const px = Math.cos(a) * (r * 0.38);
+      const py = Math.sin(a) * (r * 0.38);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // Outer patch arcs clipped to the ball
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 0.5, 0, Math.PI * 2);
+    ctx.clip();
+    for (let i = 0; i < 5; i++) {
+      const a = (i * 2 * Math.PI) / 5 - Math.PI / 2;
+      const px = Math.cos(a) * (r * 0.92);
+      const py = Math.sin(a) * (r * 0.92);
       ctx.beginPath();
-      ctx.arc(p.x, p.y, tr, 0, Math.PI * 2);
+      ctx.arc(px, py, r * 0.28, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
+
+    ctx.restore();
   }
-
-  // Subtle shadow directly below the ball (drops lower when ball is higher in flight)
-  const shadowOffsetY = r * 0.9 + (1 - ball.scale) * 18;
-  ctx.fillStyle = `rgba(0, 0, 0, ${0.28 * (0.5 + ball.scale * 0.5)})`;
-  ctx.beginPath();
-  ctx.ellipse(ball.x, ball.y + shadowOffsetY, r * 0.95, r * 0.35, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.translate(ball.x, ball.y);
-  ctx.rotate(ball.angle);
-
-  // Outer white ball sphere
-  const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
-  grad.addColorStop(0, '#ffffff');
-  grad.addColorStop(0.75, '#f0f0f0');
-  grad.addColorStop(1, '#c8cdd0');
-  ctx.fillStyle = grad;
-  ctx.strokeStyle = '#1b1f23';
-  ctx.lineWidth = Math.max(1, r * 0.1);
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // Center pentagon
-  ctx.fillStyle = '#1b1f23';
-  ctx.beginPath();
-  for (let i = 0; i < 5; i++) {
-    const a = (i * 2 * Math.PI) / 5 - Math.PI / 2;
-    const px = Math.cos(a) * (r * 0.38);
-    const py = Math.sin(a) * (r * 0.38);
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
-  ctx.closePath();
-  ctx.fill();
-
-  // Outer patch arcs clipped to the ball
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(0, 0, r - 0.5, 0, Math.PI * 2);
-  ctx.clip();
-  for (let i = 0; i < 5; i++) {
-    const a = (i * 2 * Math.PI) / 5 - Math.PI / 2;
-    const px = Math.cos(a) * (r * 0.92);
-    const py = Math.sin(a) * (r * 0.92);
-    ctx.beginPath();
-    ctx.arc(px, py, r * 0.28, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-
-  ctx.restore();
 }
 
 function drawTargetRing() {
-  if (!ball || ball.progress >= 1) return;
+  for (const ball of balls) {
+    if (ball.delayElapsed < ball.delayMs || ball.progress >= 1) continue;
 
-  // For curveballs, telegraph the decoy cell until halfway, then switch to the bent destination
-  const bent = ball.isCurve && ball.progress >= 0.5;
-  const activeCell = (ball.isCurve && !bent) ? ball.initialTargetCell : ball.targetCell;
-  const center = getCellCenter(activeCell.col, activeCell.row);
-  const maxR = Math.min(GOAL.w / GOAL.cols, GOAL.h / GOAL.rows) * 0.42;
+    // For curveballs, telegraph the decoy cell until halfway, then switch to the bent destination
+    const bent = ball.isCurve && ball.progress >= 0.5;
+    const activeCell = (ball.isCurve && !bent) ? ball.initialTargetCell : ball.targetCell;
+    const center = getCellCenter(activeCell.col, activeCell.row);
+    const maxR = Math.min(GOAL.w / GOAL.cols, GOAL.h / GOAL.rows) * 0.42;
 
-  // Pulse smoothly (faster as the shot gets closer)
-  const timeNorm = ball.telegraphElapsed / ball.telegraphMs;
-  const pulse = (Math.sin(performance.now() * 0.012) + 1) * 0.5;
-  const ringR = maxR * (0.6 + 0.35 * pulse);
-  const alpha = 0.45 + 0.45 * pulse;
+    // Pulse smoothly (faster as the shot gets closer)
+    const timeNorm = ball.telegraphElapsed / ball.telegraphMs;
+    const pulse = (Math.sin(performance.now() * 0.012) + 1) * 0.5;
+    const ringR = maxR * (0.6 + 0.35 * pulse);
+    const alpha = 0.45 + 0.45 * pulse;
 
-  const rgb = bent ? '64, 224, 255' : '255, 80, 80';
+    const rgb = bent ? '64, 224, 255' : '255, 80, 80';
 
-  ctx.save();
-  ctx.strokeStyle = `rgba(${rgb}, ${alpha.toFixed(2)})`;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.arc(center.x, center.y, ringR, 0, Math.PI * 2);
-  ctx.stroke();
+    ctx.save();
+    ctx.strokeStyle = `rgba(${rgb}, ${alpha.toFixed(2)})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(center.x, center.y, ringR, 0, Math.PI * 2);
+    ctx.stroke();
 
-  // Inner dot/crosshair hint
-  ctx.fillStyle = `rgba(${rgb}, ${(0.3 + 0.4 * Math.min(1, timeNorm)).toFixed(2)})`;
-  ctx.beginPath();
-  ctx.arc(center.x, center.y, 4, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+    // Inner dot/crosshair hint
+    ctx.fillStyle = `rgba(${rgb}, ${(0.3 + 0.4 * Math.min(1, timeNorm)).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(center.x, center.y, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 }
 
 function drawMiniGlove(x, y, active) {
@@ -748,14 +781,16 @@ function drawHUD() {
 }
 
 function drawKickOrigin() {
-  if (!ball) return;
-  ctx.save();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.ellipse(ball.startX, ball.startY + 4, 18, 7, 0, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
+  for (const ball of balls) {
+    if (ball.delayElapsed < ball.delayMs) continue;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(ball.startX, ball.startY + 4, 18, 7, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 function drawLevelClearOverlay() {
@@ -971,97 +1006,118 @@ function isPointInNextLevelBtn(x, y) {
 function updateBall(dt) {
   if (gameState !== 'playing') return;
 
-  if (!ball) {
+  if (balls.length === 0) {
     spawnBall();
     return;
   }
 
-  if (ball.telegraphElapsed < ball.telegraphMs) {
-    ball.telegraphElapsed = Math.min(ball.telegraphMs, ball.telegraphElapsed + dt);
-    return;
+  // Fade active feedback banner smoothly
+  if (shotFeedback) {
+    shotFeedback.alpha = Math.max(0, shotFeedback.alpha - dt / 650);
+    shotFeedback.yOffset -= dt * 0.04;
+    if (shotFeedback.alpha <= 0) {
+      shotFeedback = null;
+    }
   }
 
-  if (ball.progress < 1) {
-    ball.progress = Math.min(1, ball.progress + dt / ball.duration);
-    const t = ball.progress;
-    // Slight ease-out for a natural kick feel
-    const eased = 1 - Math.pow(1 - t, 2);
+  let allDone = true;
 
-    // Curveballs aim toward the decoy cell first, then bend smoothly into the adjacent cell after halfway
-    let aimX = ball.targetX;
-    let aimY = ball.targetY;
-    if (ball.isCurve) {
-      const bendT = t < 0.5 ? 0 : (t - 0.5) / 0.5;
-      const smoothBend = bendT * bendT * (3 - 2 * bendT);
-      aimX = ball.initialTargetX + (ball.targetX - ball.initialTargetX) * smoothBend;
-      aimY = ball.initialTargetY + (ball.targetY - ball.initialTargetY) * smoothBend;
+  for (const ball of balls) {
+    if (ball.delayElapsed < ball.delayMs) {
+      ball.delayElapsed = Math.min(ball.delayMs, ball.delayElapsed + dt);
+      allDone = false;
+      continue;
     }
 
-    ball.x = ball.startX + (aimX - ball.startX) * eased;
-    // Higher arc for slow lobs, flatter arc for fast shots
-    const arcLift = Math.sin(t * Math.PI) * ball.arcHeight;
-    ball.y = ball.startY + (aimY - ball.startY) * eased - arcLift;
-
-    // Shrink slightly as it travels toward the goal for depth
-    ball.scale = 1 - 0.35 * eased;
-    ball.angle += dt * (ball.isFast ? 0.02 : ball.isCurve ? 0.026 : 0.008);
-
-    if (ball.isFast || ball.isCurve) {
-      ball.trail.push({ x: ball.x, y: ball.y, scale: ball.scale });
-      if (ball.trail.length > 10) {
-        ball.trail.shift();
-      }
+    if (ball.telegraphElapsed < ball.telegraphMs) {
+      ball.telegraphElapsed = Math.min(ball.telegraphMs, ball.telegraphElapsed + dt);
+      allDone = false;
+      continue;
     }
 
-    if (ball.progress >= 1 && !ball.resolved) {
-      ball.resolved = true;
-      const isSave =
-        keeperCell.col === ball.targetCell.col &&
-        keeperCell.row === ball.targetCell.row;
+    if (ball.progress < 1) {
+      allDone = false;
+      ball.progress = Math.min(1, ball.progress + dt / ball.duration);
+      const t = ball.progress;
+      // Slight ease-out for a natural kick feel
+      const eased = 1 - Math.pow(1 - t, 2);
 
-      if (isSave) {
-        saves += 1;
-        streak += 1;
-        const mult = getMultiplier();
-        const points = 100 * mult;
-        score += points;
-        shotFeedback = {
-          text: mult > 1 ? `SAVE! +${points} (${mult}x)` : `SAVE! +${points}`,
-          color: mult > 1 ? '#ffd166' : '#52f28a',
-          alpha: 1,
-          yOffset: 0,
-        };
-      } else {
-        goals += 1;
-        streak = 0;
-        lives = Math.max(0, lives - 1);
-        shotFeedback = { text: 'GOAL!', color: '#ff5c5c', alpha: 1, yOffset: 0 };
+      // Curveballs aim toward the decoy cell first, then bend smoothly into the adjacent cell after halfway
+      let aimX = ball.targetX;
+      let aimY = ball.targetY;
+      if (ball.isCurve) {
+        const bendT = t < 0.5 ? 0 : (t - 0.5) / 0.5;
+        const smoothBend = bendT * bendT * (3 - 2 * bendT);
+        aimX = ball.initialTargetX + (ball.targetX - ball.initialTargetX) * smoothBend;
+        aimY = ball.initialTargetY + (ball.targetY - ball.initialTargetY) * smoothBend;
       }
 
-      shotsTaken += 1;
-      if (shotsTaken % 3 === 0 && phase < MAX_PHASE) {
-        phase += 1;
+      ball.x = ball.startX + (aimX - ball.startX) * eased;
+      // Higher arc for slow lobs, flatter arc for fast shots
+      const arcLift = Math.sin(t * Math.PI) * ball.arcHeight;
+      ball.y = ball.startY + (aimY - ball.startY) * eased - arcLift;
+
+      // Shrink slightly as it travels toward the goal for depth
+      ball.scale = 1 - 0.35 * eased;
+      ball.angle += dt * (ball.isFast ? 0.02 : ball.isCurve ? 0.026 : 0.008);
+
+      if (ball.isFast || ball.isCurve) {
+        ball.trail.push({ x: ball.x, y: ball.y, scale: ball.scale });
+        if (ball.trail.length > 10) {
+          ball.trail.shift();
+        }
       }
 
-      if (lives <= 0) {
-        gameState = 'game_over';
-        shotFeedback = null;
-      } else if (level === 1 && saves >= LEVEL_1_SAVES_REQUIRED) {
-        gameState = 'level_clear';
-        shotFeedback = null;
+      if (ball.progress >= 1 && !ball.resolved) {
+        ball.resolved = true;
+        const isSave =
+          keeperCell.col === ball.targetCell.col &&
+          keeperCell.row === ball.targetCell.row;
+
+        if (isSave) {
+          saves += 1;
+          streak += 1;
+          const mult = getMultiplier();
+          const points = 100 * mult;
+          score += points;
+          shotFeedback = {
+            text: mult > 1 ? `SAVE! +${points} (${mult}x)` : `SAVE! +${points}`,
+            color: mult > 1 ? '#ffd166' : '#52f28a',
+            alpha: 1,
+            yOffset: 0,
+          };
+        } else {
+          goals += 1;
+          streak = 0;
+          lives = Math.max(0, lives - 1);
+          shotFeedback = { text: 'GOAL!', color: '#ff5c5c', alpha: 1, yOffset: 0 };
+        }
+
+        shotsTaken += 1;
+        if (shotsTaken % 3 === 0 && phase < MAX_PHASE) {
+          phase += 1;
+        }
+
+        if (lives <= 0) {
+          gameState = 'game_over';
+          shotFeedback = null;
+          return;
+        } else if (level === 1 && saves >= LEVEL_1_SAVES_REQUIRED) {
+          gameState = 'level_clear';
+          shotFeedback = null;
+          return;
+        }
+      }
+    } else {
+      ball.waitingMs += dt;
+      if (ball.waitingMs < ball.pauseMs) {
+        allDone = false;
       }
     }
-  } else {
-    ball.waitingMs += dt;
-    if (shotFeedback) {
-      const t = Math.min(1, ball.waitingMs / ball.pauseMs);
-      shotFeedback.alpha = Math.max(0, 1 - t);
-      shotFeedback.yOffset = -28 * t;
-    }
-    if (ball.waitingMs >= ball.pauseMs) {
-      shotFeedback = null;
-      spawnBall();
-    }
+  }
+
+  if (allDone) {
+    spawnBall();
   }
 }
 
