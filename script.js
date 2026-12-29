@@ -15,6 +15,19 @@ const GOAL = {
 
 let hoveredCell = null;
 
+function getCellCenter(col, row) {
+  const cellW = GOAL.w / GOAL.cols;
+  const cellH = GOAL.h / GOAL.rows;
+  return {
+    x: GOAL.x + (col + 0.5) * cellW,
+    y: GOAL.y + (row + 0.5) * cellH,
+  };
+}
+
+let keeperCell = { col: 1, row: 1 };
+let keeperPos = getCellCenter(keeperCell.col, keeperCell.row);
+let animationFrameId = null;
+
 function drawPitch() {
   // Base grass fill
   ctx.fillStyle = '#2f8a3e';
@@ -264,11 +277,8 @@ function getCellAtPoint(x, y) {
 }
 
 function drawGoalkeeper() {
-  const cellW = GOAL.w / GOAL.cols;
-  const cellH = GOAL.h / GOAL.rows;
-  // Center cell (col 1, row 1)
-  const cx = GOAL.x + 1.5 * cellW;
-  const cy = GOAL.y + 1.5 * cellH;
+  const cx = keeperPos.x;
+  const cy = keeperPos.y;
 
   ctx.save();
   ctx.translate(cx, cy);
@@ -420,6 +430,75 @@ canvas.addEventListener('mouseleave', () => {
     canvas.style.cursor = 'default';
     render();
   }
+});
+
+function animateKeeper() {
+  const target = getCellCenter(keeperCell.col, keeperCell.row);
+  const dx = target.x - keeperPos.x;
+  const dy = target.y - keeperPos.y;
+  const distance = Math.hypot(dx, dy);
+
+  if (distance < 0.5) {
+    keeperPos.x = target.x;
+    keeperPos.y = target.y;
+    animationFrameId = null;
+    render();
+    return;
+  }
+
+  const speed = 0.25; // Smooth ease-out snap
+  keeperPos.x += dx * speed;
+  keeperPos.y += dy * speed;
+  render();
+  animationFrameId = requestAnimationFrame(animateKeeper);
+}
+
+function moveKeeperTo(col, row) {
+  const nextCol = Math.max(0, Math.min(GOAL.cols - 1, col));
+  const nextRow = Math.max(0, Math.min(GOAL.rows - 1, row));
+
+  if (nextCol === keeperCell.col && nextRow === keeperCell.row) {
+    return;
+  }
+
+  keeperCell = { col: nextCol, row: nextRow };
+  if (animationFrameId === null) {
+    animationFrameId = requestAnimationFrame(animateKeeper);
+  }
+}
+
+canvas.addEventListener('click', (event) => {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const x = (event.clientX - rect.left) * scaleX;
+  const y = (event.clientY - rect.top) * scaleY;
+
+  const clickedCell = getCellAtPoint(x, y);
+  if (clickedCell) {
+    moveKeeperTo(clickedCell.col, clickedCell.row);
+  }
+});
+
+window.addEventListener('keydown', (event) => {
+  const key = event.key.toLowerCase();
+  let dCol = 0;
+  let dRow = 0;
+
+  if (key === 'arrowleft' || key === 'a') {
+    dCol = -1;
+  } else if (key === 'arrowright' || key === 'd') {
+    dCol = 1;
+  } else if (key === 'arrowup' || key === 'w') {
+    dRow = -1;
+  } else if (key === 'arrowdown' || key === 's') {
+    dRow = 1;
+  } else {
+    return;
+  }
+
+  event.preventDefault();
+  moveKeeperTo(keeperCell.col + dCol, keeperCell.row + dRow);
 });
 
 render();
