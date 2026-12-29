@@ -745,7 +745,8 @@ function updateKeeper() {
     keeperPos.x = target.x;
     keeperPos.y = target.y;
   } else {
-    const speed = 0.25; // Smooth ease-out snap
+    // Faster goalkeeper snap animation in Level 2
+    const speed = level === 1 ? 0.25 : 0.38;
     keeperPos.x += dx * speed;
     keeperPos.y += dy * speed;
   }
@@ -756,8 +757,15 @@ function startNextLevel() {
   phase = 1;
   shotsTaken = 0;
   shotFeedback = null;
+
+  // Upgrade goal to wider 4x3 grid with slightly smaller target cells
+  GOAL.w = 480;
+  GOAL.x = (W - GOAL.w) / 2; // 160
+  GOAL.cols = 4;
+  GOAL.rows = 3;
+
   keeperCell = { col: 1, row: 1 };
-  keeperPos = getCellCenter(1, 1);
+  keeperPos = getCellCenter(keeperCell.col, keeperCell.row);
   gameState = 'playing';
   nextLevelBtnHovered = false;
   spawnBall();
