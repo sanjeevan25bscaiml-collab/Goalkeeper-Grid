@@ -81,6 +81,11 @@ function spawnBall() {
   const row = Math.floor(Math.random() * GOAL.rows);
   const target = getCellCenter(col, row);
 
+  const isFast = Math.random() < 0.5;
+  const duration = isFast
+    ? (level === 1 ? 620 : 500)
+    : (level === 1 ? 1250 : 1050);
+
   ball = {
     startX: origin.x,
     startY: origin.y,
@@ -91,9 +96,12 @@ function spawnBall() {
     targetCell: { col, row },
     progress: 0,
     resolved: false,
+    isFast,
+    arcHeight: isFast ? 18 : 65,
+    trail: [],
     telegraphMs: level === 1 ? 1000 : 800, // faster telegraph in Championship
     telegraphElapsed: 0,
-    duration: level === 1 ? 900 : 720,     // faster shot in Championship
+    duration,
     pauseMs: 650,  // ms pause before next shot
     waitingMs: 0,
     angle: 0,
@@ -479,6 +487,19 @@ function drawBall() {
 
   ctx.save();
 
+  // Red motion trail for fast shots
+  if (ball.isFast && ball.trail.length > 0) {
+    for (let i = 0; i < ball.trail.length; i++) {
+      const p = ball.trail[i];
+      const alpha = ((i + 1) / ball.trail.length) * 0.45;
+      const tr = baseRadius * p.scale * (0.45 + 0.5 * ((i + 1) / ball.trail.length));
+      ctx.fillStyle = `rgba(255, 60, 60, ${alpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, tr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   // Subtle shadow directly below the ball (drops lower when ball is higher in flight)
   const shadowOffsetY = r * 0.9 + (1 - ball.scale) * 18;
   ctx.fillStyle = `rgba(0, 0, 0, ${0.28 * (0.5 + ball.scale * 0.5)})`;
@@ -796,13 +817,20 @@ function updateBall(dt) {
     const eased = 1 - Math.pow(1 - t, 2);
 
     ball.x = ball.startX + (ball.targetX - ball.startX) * eased;
-    // Subtle vertical arc lift
-    const arcLift = Math.sin(t * Math.PI) * 32;
+    // Higher arc for slow lobs, flatter arc for fast shots
+    const arcLift = Math.sin(t * Math.PI) * ball.arcHeight;
     ball.y = ball.startY + (ball.targetY - ball.startY) * eased - arcLift;
 
     // Shrink slightly as it travels toward the goal for depth
     ball.scale = 1 - 0.35 * eased;
-    ball.angle += dt * 0.012;
+    ball.angle += dt * (ball.isFast ? 0.02 : 0.008);
+
+    if (ball.isFast) {
+      ball.trail.push({ x: ball.x, y: ball.y, scale: ball.scale });
+      if (ball.trail.length > 10) {
+        ball.trail.shift();
+      }
+    }
 
     if (ball.progress >= 1 && !ball.resolved) {
       ball.resolved = true;
