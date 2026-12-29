@@ -80,6 +80,84 @@ const NEXT_LEVEL_BTN = {
 };
 let shotsTaken = 0;
 let shotFeedback = null; // { text, color, alpha, yOffset }
+let goalNetFlashMs = 0;  // warning net pulse & shake timer when a goal is scored
+let particles = [];      // confetti / spark particles on save
+
+function spawnSaveParticles(x, y, isGolden) {
+  const palette = isGolden
+    ? ['#ffd166', '#fff3b0', '#ffffff', '#ff9f1c']
+    : ['#52f28a', '#a8ffcb', '#ffffff', '#ffd166'];
+
+  for (let i = 0; i < 22; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 70 + Math.random() * 170;
+    particles.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 60,
+      size: 3 + Math.random() * 4,
+      color: palette[Math.floor(Math.random() * palette.length)],
+      life: 0,
+      maxLife: 450 + Math.random() * 350,
+      shape: Math.random() < 0.5 ? 'rect' : 'circle',
+      rotation: Math.random() * Math.PI * 2,
+      rotSpeed: (Math.random() - 0.5) * 10,
+    });
+  }
+}
+
+function updateParticles(dt) {
+  if (goalNetFlashMs > 0) {
+    goalNetFlashMs = Math.max(0, goalNetFlashMs - dt);
+  }
+
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life += dt;
+    if (p.life >= p.maxLife) {
+      particles.splice(i, 1);
+      continue;
+    }
+    const sec = dt / 1000;
+    p.vy += 320 * sec; // gravity
+    p.x += p.vx * sec;
+    p.y += p.vy * sec;
+    p.rotation += p.rotSpeed * sec;
+  }
+}
+
+function drawParticles() {
+  for (const p of particles) {
+    const alpha = Math.max(0, 1 - p.life / p.maxLife);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.rotation);
+    ctx.fillStyle = p.color;
+    if (p.shape === 'rect') {
+      ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.65);
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, p.size * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+function drawWarningNetOverlay() {
+  if (goalNetFlashMs <= 0) return;
+  const t = goalNetFlashMs / 600;
+  const pulse = Math.abs(Math.sin(t * Math.PI * 4));
+  ctx.save();
+  ctx.fillStyle = `rgba(255, 50, 50, ${(t * 0.28 + pulse * 0.14).toFixed(2)})`;
+  ctx.fillRect(GOAL.x, GOAL.y, GOAL.w, GOAL.h);
+  ctx.strokeStyle = `rgba(255, 90, 90, ${(t * 0.85).toFixed(2)})`;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(GOAL.x, GOAL.y, GOAL.w, GOAL.h);
+  ctx.restore();
+}
 
 function getAdjacentCell(cell) {
   const dirs = [
@@ -915,11 +993,13 @@ function drawGameOverOverlay() {
 function render() {
   drawPitch();
   drawGoal();
+  drawWarningNetOverlay();
   drawGoalGrid();
   drawTargetRing();
   drawKickOrigin();
   drawGoalkeeper();
   drawBall();
+  drawParticles();
   drawHUD();
   drawLevelClearOverlay();
   drawGameOverOverlay();
@@ -1134,6 +1214,7 @@ function updateBall(dt) {
           const mult = getMultiplier();
           const points = 100 * mult;
           score += points;
+          spawnSaveParticles(ball.targetX, ball.targetY, streak >= 2);
           shotFeedback = {
             text: mult > 1 ? `SAVE! +${points} (${mult}x)` : `SAVE! +${points}`,
             color: mult > 1 ? '#ffd166' : '#52f28a',
@@ -1144,6 +1225,7 @@ function updateBall(dt) {
           goals += 1;
           streak = 0;
           lives = Math.max(0, lives - 1);
+          goalNetFlashMs = 600;
           shotFeedback = { text: 'GOAL!', color: '#ff5c5c', alpha: 1, yOffset: 0 };
         }
 
@@ -1183,6 +1265,7 @@ function gameLoop(timestamp) {
 
   updateKeeper(dt);
   updateBall(dt);
+  updateParticles(dt);
   render();
 
   animationFrameId = requestAnimationFrame(gameLoop);
