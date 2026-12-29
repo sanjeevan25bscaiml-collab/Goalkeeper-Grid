@@ -28,6 +28,35 @@ let keeperCell = { col: 1, row: 1 };
 let keeperPos = getCellCenter(keeperCell.col, keeperCell.row);
 let animationFrameId = null;
 
+const PENALTY_SPOT = {
+  x: W / 2,
+  y: 230 + 195, // 425 (matches penalty spot in drawPitch)
+};
+
+let ball = null;
+
+function spawnBall() {
+  const col = Math.floor(Math.random() * GOAL.cols);
+  const row = Math.floor(Math.random() * GOAL.rows);
+  const target = getCellCenter(col, row);
+
+  ball = {
+    startX: PENALTY_SPOT.x,
+    startY: PENALTY_SPOT.y,
+    x: PENALTY_SPOT.x,
+    y: PENALTY_SPOT.y,
+    targetX: target.x,
+    targetY: target.y,
+    targetCell: { col, row },
+    progress: 0,
+    duration: 900, // ms to reach goal
+    pauseMs: 650,  // ms pause before next shot
+    waitingMs: 0,
+    angle: 0,
+    scale: 1,
+  };
+}
+
 function drawPitch() {
   // Base grass fill
   ctx.fillStyle = '#2f8a3e';
@@ -398,11 +427,74 @@ function drawGoalkeeper() {
   ctx.restore();
 }
 
+function drawBall() {
+  if (!ball) return;
+
+  const baseRadius = 14;
+  const r = baseRadius * ball.scale;
+
+  ctx.save();
+
+  // Subtle shadow directly below the ball (drops lower when ball is higher in flight)
+  const shadowOffsetY = r * 0.9 + (1 - ball.scale) * 18;
+  ctx.fillStyle = `rgba(0, 0, 0, ${0.28 * (0.5 + ball.scale * 0.5)})`;
+  ctx.beginPath();
+  ctx.ellipse(ball.x, ball.y + shadowOffsetY, r * 0.95, r * 0.35, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.translate(ball.x, ball.y);
+  ctx.rotate(ball.angle);
+
+  // Outer white ball sphere
+  const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
+  grad.addColorStop(0, '#ffffff');
+  grad.addColorStop(0.75, '#f0f0f0');
+  grad.addColorStop(1, '#c8cdd0');
+  ctx.fillStyle = grad;
+  ctx.strokeStyle = '#1b1f23';
+  ctx.lineWidth = Math.max(1, r * 0.1);
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Center pentagon
+  ctx.fillStyle = '#1b1f23';
+  ctx.beginPath();
+  for (let i = 0; i < 5; i++) {
+    const a = (i * 2 * Math.PI) / 5 - Math.PI / 2;
+    const px = Math.cos(a) * (r * 0.38);
+    const py = Math.sin(a) * (r * 0.38);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  // Outer patch arcs clipped to the ball
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 0.5, 0, Math.PI * 2);
+  ctx.clip();
+  for (let i = 0; i < 5; i++) {
+    const a = (i * 2 * Math.PI) / 5 - Math.PI / 2;
+    const px = Math.cos(a) * (r * 0.92);
+    const py = Math.sin(a) * (r * 0.92);
+    ctx.beginPath();
+    ctx.arc(px, py, r * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  ctx.restore();
+}
+
 function render() {
   drawPitch();
   drawGoal();
   drawGoalGrid();
   drawGoalkeeper();
+  drawBall();
 }
 
 canvas.addEventListener('mousemove', (event) => {
@@ -420,7 +512,6 @@ canvas.addEventListener('mousemove', (event) => {
   if (changed) {
     hoveredCell = nextCell;
     canvas.style.cursor = hoveredCell ? 'pointer' : 'default';
-    render();
   }
 });
 
@@ -428,11 +519,10 @@ canvas.addEventListener('mouseleave', () => {
   if (hoveredCell) {
     hoveredCell = null;
     canvas.style.cursor = 'default';
-    render();
   }
 });
 
-function animateKeeper() {
+function updateKeeper() {
   const target = getCellCenter(keeperCell.col, keeperCell.row);
   const dx = target.x - keeperPos.x;
   const dy = target.y - keeperPos.y;
@@ -441,16 +531,52 @@ function animateKeeper() {
   if (distance < 0.5) {
     keeperPos.x = target.x;
     keeperPos.y = target.y;
-    animationFrameId = null;
-    render();
+  } else {
+    const speed = 0.25; // Smooth ease-out snap
+    keeperPos.x += dx * speed;
+    keeperPos.y += dy * speed;
+  }
+}
+
+function updateBall(dt) {
+  if (!ball) {
+    spawnBall();
     return;
   }
 
-  const speed = 0.25; // Smooth ease-out snap
-  keeperPos.x += dx * speed;
-  keeperPos.y += dy * speed;
+  if (ball.progress < 1) {
+    ball.progress = Math.min(1, ball.progress + dt / ball.duration);
+    const t = ball.progress;
+    // Slight ease-out for a natural kick feel
+    const eased = 1 - Math.pow(1 - t, 2);
+
+    ball.x = ball.startX + (ball.targetX - ball.startX) * eased;
+    // Subtle vertical arc lift
+    const arcLift = Math.sin(t * Math.PI) * 32;
+    ball.y = ball.startY + (ball.targetY - ball.startY) * eased - arcLift;
+
+    // Shrink slightly as it travels toward the goal for depth
+    ball.scale = 1 - 0.35 * eased;
+    ball.angle += dt * 0.012;
+  } else {
+    ball.waitingMs += dt;
+    if (ball.waitingMs >= ball.pauseMs) {
+      spawnBall();
+    }
+  }
+}
+
+let lastTimestamp = null;
+
+function gameLoop(timestamp) {
+  const dt = lastTimestamp === null ? 16 : Math.min(64, timestamp - lastTimestamp);
+  lastTimestamp = timestamp;
+
+  updateKeeper();
+  updateBall(dt);
   render();
-  animationFrameId = requestAnimationFrame(animateKeeper);
+
+  animationFrameId = requestAnimationFrame(gameLoop);
 }
 
 function moveKeeperTo(col, row) {
@@ -462,9 +588,6 @@ function moveKeeperTo(col, row) {
   }
 
   keeperCell = { col: nextCol, row: nextRow };
-  if (animationFrameId === null) {
-    animationFrameId = requestAnimationFrame(animateKeeper);
-  }
 }
 
 canvas.addEventListener('click', (event) => {
@@ -501,4 +624,5 @@ window.addEventListener('keydown', (event) => {
   moveKeeperTo(keeperCell.col + dCol, keeperCell.row + dRow);
 });
 
-render();
+spawnBall();
+animationFrameId = requestAnimationFrame(gameLoop);
